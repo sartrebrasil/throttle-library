@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example.throttle</groupId>
+    <artifactId>throttle-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>throttle-parent</name>
+    <description>Rate limit, cota e concorrência por plano/tenant para Spring Boot (MVC e WebFlux)</description>
+
+    <modules>
+        <module>throttle-core</module>
+        <module>throttle-store-memory</module>
+        <module>throttle-store-redis</module>
+        <module>throttle-store-bucket4j</module>
+        <module>throttle-plans-jdbc</module>
+        <module>throttle-web-servlet</module>
+        <module>throttle-web-reactive</module>
+        <module>throttle-spring-boot-autoconfigure</module>
+        <module>throttle-spring-boot-starter</module>
+        <module>example/throttle-demo-yaml</module>
+        <module>example/throttle-demo-jdbc</module>
+    </modules>
+
+    <properties>
+        <java.version>21</java.version>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <spring-boot.version>4.2.0</spring-boot.version>
+        <!-- Bucket4j não é gerenciado pelo BOM do Spring Boot. Confirme a versão no Maven Central. -->
+        <bucket4j.version>8.20.0</bucket4j.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-store-memory</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-store-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-store-bucket4j</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-plans-jdbc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-web-servlet</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-web-reactive</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-spring-boot-autoconfigure</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example.throttle</groupId>
+                <artifactId>throttle-spring-boot-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.16.0</version>
+                    <configuration>
+                        <release>${maven.compiler.release}</release>
+                        <parameters>true</parameters>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.6.1</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+</project>

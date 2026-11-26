@@ -1,0 +1,8 @@
+com.example.throttle.autoconfigure.ThrottleAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleMemoryStoreAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleBucket4jAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleRedisAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleJdbcAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleMetricsAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleServletAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleReactiveAutoConfiguration

@@ -1,0 +1,55 @@
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:throttle;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/throttle/schema.sql
+      data-locations: classpath:data.sql
+
+throttle:
+  store: memory
+  tenant-source: jdbc
+  unresolved-tenant: deny
+  default-plan: free
+  quota-zone: America/Sao_Paulo
+
+  # O catálogo fica aqui. Quem está em qual plano, e o override do umbrella, estão no data.sql.
+  plans:
+    free:
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,        scope: TENANT, value: 30/s,    mode: BLOCK }
+            - { type: QUOTA,       scope: TENANT, value: 2/month, mode: BLOCK }
+            - { type: CONCURRENCY, scope: TENANT, value: 2,       mode: BLOCK }
+        listar-notas:
+          limits:
+            - { type: RATE, scope: TENANT, value: 5/s }
+            - { type: RATE, scope: IP,     value: 8/s, burst: 12 }
+        consultar-nota:
+          limits:
+            - { type: RATE, scope: TENANT, value: 10/s }
+    basic:
+      extends: free
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,  scope: TENANT, value: 30/s }
+            - { type: QUOTA, scope: TENANT, value: 20/month }
+    enterprise:
+      extends: basic
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,        scope: TENANT, value: 100/s,      mode: BLOCK }
+            - { type: QUOTA,       scope: TENANT, value: 1000/month, mode: BLOCK }
+            - { type: CONCURRENCY, scope: TENANT, value: 20,         mode: BLOCK }
+    custom:
+      extends: enterprise
+      soft-by-default: true

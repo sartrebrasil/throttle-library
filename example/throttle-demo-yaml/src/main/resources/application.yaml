@@ -1,0 +1,54 @@
+server:
+  port: 8080
+
+throttle:
+  store: memory
+  tenant-source: properties
+  unresolved-tenant: deny
+  default-plan: free
+  quota-zone: America/Sao_Paulo
+
+  # free -> basic -> enterprise -> custom (soft: herdados viram ALLOW_AND_METER)
+  plans:
+    free:
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,        scope: TENANT, value: 30/s,    mode: BLOCK }
+            - { type: QUOTA,       scope: TENANT, value: 2/month, mode: BLOCK }
+            - { type: CONCURRENCY, scope: TENANT, value: 2,       mode: BLOCK }
+        listar-notas:
+          limits:
+            - { type: RATE, scope: TENANT, value: 5/s }
+            - { type: RATE, scope: IP,     value: 8/s, burst: 12 }
+        consultar-nota:
+          limits:
+            - { type: RATE, scope: TENANT, value: 10/s }
+    basic:
+      extends: free
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,  scope: TENANT, value: 30/s }
+            - { type: QUOTA, scope: TENANT, value: 20/month }
+    enterprise:
+      extends: basic
+      policies:
+        emitir-nota:
+          limits:
+            - { type: RATE,        scope: TENANT, value: 100/s,     mode: BLOCK }
+            - { type: QUOTA,       scope: TENANT, value: 1000/month, mode: BLOCK }
+            - { type: CONCURRENCY, scope: TENANT, value: 20,        mode: BLOCK }
+    custom:
+      extends: enterprise
+      soft-by-default: true
+
+  tenants:
+    acme:    { plan: free }
+    beta:    { plan: basic }
+    globex:  { plan: enterprise }
+    umbrella:
+      plan: custom
+      overrides:
+        emitir-nota:
+          - { type: QUOTA, scope: TENANT, value: 2/month, mode: ALLOW_AND_METER, ceiling: 4 }

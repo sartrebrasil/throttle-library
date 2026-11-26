@@ -1,0 +1,224 @@
+package com.example.throttle.autoconfigure;
+
+import com.example.throttle.engine.ThrottleSettings;
+import com.example.throttle.model.LimitType;
+import com.example.throttle.model.Mode;
+import com.example.throttle.model.Scope;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Propriedades {@code throttle.*}. Estilo JavaBean porque {@code extends} (herança de plano) é palavra reservada. */
+@ConfigurationProperties(prefix = "throttle")
+public class ThrottleProperties {
+
+    public enum Store { MEMORY, REDIS }
+
+    public enum TenantSource { PROPERTIES, JDBC }
+
+    private boolean enabled = true;
+    private Store store = Store.MEMORY;
+    private TenantSource tenantSource = TenantSource.PROPERTIES;
+    private ThrottleSettings.FailMode failMode = ThrottleSettings.FailMode.OPEN;
+    private ThrottleSettings.UnresolvedTenant unresolvedTenant = ThrottleSettings.UnresolvedTenant.DENY;
+    private String quotaZone = "America/Sao_Paulo";
+    private String defaultPlan = "free";
+    private String keyPrefix = "throttle";
+    private Duration planCacheTtl = Duration.ofSeconds(60);
+    private Duration concurrencyLease = Duration.ofSeconds(60);
+    private final HardCeiling hardCeiling = new HardCeiling();
+    private final Identity identity = new Identity();
+    private final Ip ip = new Ip();
+    private final Usage usage = new Usage();
+    private final Redis redis = new Redis();
+    private final Jdbc jdbc = new Jdbc();
+    private final Web web = new Web();
+    /** Defaults globais: política -> limites. Menor precedência. */
+    private Map<String, PolicyProps> defaults = new LinkedHashMap<>();
+    private Map<String, PlanProps> plans = new LinkedHashMap<>();
+    /** Atribuição por tenant, usada quando {@code tenant-source=properties}. */
+    private Map<String, TenantProps> tenants = new LinkedHashMap<>();
+
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public Store getStore() { return store; }
+    public void setStore(Store store) { this.store = store; }
+    public TenantSource getTenantSource() { return tenantSource; }
+    public void setTenantSource(TenantSource tenantSource) { this.tenantSource = tenantSource; }
+    public ThrottleSettings.FailMode getFailMode() { return failMode; }
+    public void setFailMode(ThrottleSettings.FailMode failMode) { this.failMode = failMode; }
+    public ThrottleSettings.UnresolvedTenant getUnresolvedTenant() { return unresolvedTenant; }
+    public void setUnresolvedTenant(ThrottleSettings.UnresolvedTenant unresolvedTenant) { this.unresolvedTenant = unresolvedTenant; }
+    public String getQuotaZone() { return quotaZone; }
+    public void setQuotaZone(String quotaZone) { this.quotaZone = quotaZone; }
+    public String getDefaultPlan() { return defaultPlan; }
+    public void setDefaultPlan(String defaultPlan) { this.defaultPlan = defaultPlan; }
+    public String getKeyPrefix() { return keyPrefix; }
+    public void setKeyPrefix(String keyPrefix) { this.keyPrefix = keyPrefix; }
+    public Duration getPlanCacheTtl() { return planCacheTtl; }
+    public void setPlanCacheTtl(Duration planCacheTtl) { this.planCacheTtl = planCacheTtl; }
+    public Duration getConcurrencyLease() { return concurrencyLease; }
+    public void setConcurrencyLease(Duration concurrencyLease) { this.concurrencyLease = concurrencyLease; }
+    public HardCeiling getHardCeiling() { return hardCeiling; }
+    public Identity getIdentity() { return identity; }
+    public Ip getIp() { return ip; }
+    public Usage getUsage() { return usage; }
+    public Redis getRedis() { return redis; }
+    public Jdbc getJdbc() { return jdbc; }
+    public Web getWeb() { return web; }
+    public Map<String, PolicyProps> getDefaults() { return defaults; }
+    public void setDefaults(Map<String, PolicyProps> defaults) { this.defaults = defaults; }
+    public Map<String, PlanProps> getPlans() { return plans; }
+    public void setPlans(Map<String, PlanProps> plans) { this.plans = plans; }
+    public Map<String, TenantProps> getTenants() { return tenants; }
+    public void setTenants(Map<String, TenantProps> tenants) { this.tenants = tenants; }
+
+    /** Multiplicador do teto de segurança por tipo de limite. */
+    public static class HardCeiling {
+        private double quota = 2.0;
+        private double rate = 2.0;
+        private double concurrency = 1.5;
+        /** Fração do teto em que se emite o aviso preventivo. */
+        private double warnAt = 0.8;
+
+        public double getQuota() { return quota; }
+        public void setQuota(double quota) { this.quota = quota; }
+        public double getRate() { return rate; }
+        public void setRate(double rate) { this.rate = rate; }
+        public double getConcurrency() { return concurrency; }
+        public void setConcurrency(double concurrency) { this.concurrency = concurrency; }
+        public double getWarnAt() { return warnAt; }
+        public void setWarnAt(double warnAt) { this.warnAt = warnAt; }
+    }
+
+    public static class Identity {
+        private String tenantClaim = "tenant_id";
+        private String userClaim = "sub";
+        private String clientClaim = "azp";
+
+        public String getTenantClaim() { return tenantClaim; }
+        public void setTenantClaim(String tenantClaim) { this.tenantClaim = tenantClaim; }
+        public String getUserClaim() { return userClaim; }
+        public void setUserClaim(String userClaim) { this.userClaim = userClaim; }
+        public String getClientClaim() { return clientClaim; }
+        public void setClientClaim(String clientClaim) { this.clientClaim = clientClaim; }
+    }
+
+    public static class Ip {
+        private String header = "X-Forwarded-For";
+        /** IPs ou CIDRs de proxies confiáveis. Vazio = ignora o header e usa o endereço da conexão. */
+        private List<String> trustedProxies = new ArrayList<>();
+
+        public String getHeader() { return header; }
+        public void setHeader(String header) { this.header = header; }
+        public List<String> getTrustedProxies() { return trustedProxies; }
+        public void setTrustedProxies(List<String> trustedProxies) { this.trustedProxies = trustedProxies; }
+    }
+
+    public static class Usage {
+        private boolean enabled = true;
+        /** Requisição que falha depois de contabilizada devolve a cota e emite evento de compensação. */
+        private boolean compensateOnError = false;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isCompensateOnError() { return compensateOnError; }
+        public void setCompensateOnError(boolean compensateOnError) { this.compensateOnError = compensateOnError; }
+    }
+
+    public static class Redis {
+        /** Motor do rate no Redis: script Lua próprio (padrão) ou Bucket4j (módulo throttle-store-bucket4j). */
+        public enum RateEngine { LUA, BUCKET4J }
+
+        private String uri = "redis://localhost:6379";
+        private RateEngine rateEngine = RateEngine.LUA;
+        /** Só para rate-engine=bucket4j: quanto tempo o balde fica no Redis depois de reabastecido. */
+        private Duration bucket4jKeepAfterRefill = Duration.ofMinutes(1);
+
+        public String getUri() { return uri; }
+        public void setUri(String uri) { this.uri = uri; }
+        public RateEngine getRateEngine() { return rateEngine; }
+        public void setRateEngine(RateEngine rateEngine) { this.rateEngine = rateEngine; }
+        public Duration getBucket4jKeepAfterRefill() { return bucket4jKeepAfterRefill; }
+        public void setBucket4jKeepAfterRefill(Duration bucket4jKeepAfterRefill) { this.bucket4jKeepAfterRefill = bucket4jKeepAfterRefill; }
+    }
+
+    public static class Jdbc {
+        /** Threads do executor que roda as consultas de plano (JDBC é bloqueante). */
+        private int poolSize = 4;
+
+        public int getPoolSize() { return poolSize; }
+        public void setPoolSize(int poolSize) { this.poolSize = poolSize; }
+    }
+
+    public static class Web {
+        /** Ordem do WebFilter reativo. O filtro de segurança do WebFlux usa -100, então use um valor maior. */
+        private int order = 0;
+
+        public int getOrder() { return order; }
+        public void setOrder(int order) { this.order = order; }
+    }
+
+    public static class PolicyProps {
+        private List<LimitProps> limits = new ArrayList<>();
+
+        public List<LimitProps> getLimits() { return limits; }
+        public void setLimits(List<LimitProps> limits) { this.limits = limits; }
+    }
+
+    public static class LimitProps {
+        private LimitType type;
+        private Scope scope;
+        /** {@code 10/s}, {@code 5000/month} ou {@code 20} (concorrência). */
+        private String value;
+        private Mode mode = Mode.BLOCK;
+        private Long burst;
+        private Double ceilingMultiplier;
+        /** Teto absoluto na mesma unidade do limite; vence o multiplicador. */
+        private Long ceiling;
+
+        public LimitType getType() { return type; }
+        public void setType(LimitType type) { this.type = type; }
+        public Scope getScope() { return scope; }
+        public void setScope(Scope scope) { this.scope = scope; }
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+        public Mode getMode() { return mode; }
+        public void setMode(Mode mode) { this.mode = mode; }
+        public Long getBurst() { return burst; }
+        public void setBurst(Long burst) { this.burst = burst; }
+        public Double getCeilingMultiplier() { return ceilingMultiplier; }
+        public void setCeilingMultiplier(Double ceilingMultiplier) { this.ceilingMultiplier = ceilingMultiplier; }
+        public Long getCeiling() { return ceiling; }
+        public void setCeiling(Long ceiling) { this.ceiling = ceiling; }
+    }
+
+    public static class PlanProps {
+        private String extendsPlan;
+        private boolean softByDefault;
+        private Map<String, PolicyProps> policies = new LinkedHashMap<>();
+
+        /** Propriedade {@code extends}: o nome do campo não pode ser a palavra reservada. */
+        public String getExtends() { return extendsPlan; }
+        public void setExtends(String extendsPlan) { this.extendsPlan = extendsPlan; }
+        public boolean isSoftByDefault() { return softByDefault; }
+        public void setSoftByDefault(boolean softByDefault) { this.softByDefault = softByDefault; }
+        public Map<String, PolicyProps> getPolicies() { return policies; }
+        public void setPolicies(Map<String, PolicyProps> policies) { this.policies = policies; }
+    }
+
+    public static class TenantProps {
+        private String plan;
+        /** Política -> limites que sobrescrevem o plano. */
+        private Map<String, List<LimitProps>> overrides = new LinkedHashMap<>();
+
+        public String getPlan() { return plan; }
+        public void setPlan(String plan) { this.plan = plan; }
+        public Map<String, List<LimitProps>> getOverrides() { return overrides; }
+        public void setOverrides(Map<String, List<LimitProps>> overrides) { this.overrides = overrides; }
+    }
+}

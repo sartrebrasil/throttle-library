@@ -1,0 +1,359 @@
+package com.example.throttle.store.memory;
+
+import com.example.throttle.engine.Decision;
+import com.example.throttle.engine.Rejection;
+import com.example.throttle.engine.ThrottleEngine;
+import com.example.throttle.engine.ThrottleSettings;
+import com.example.throttle.identity.ClaimTenantResolver;
+import com.example.throttle.identity.ClaimUserResolver;
+import com.example.throttle.model.AcquireResult;
+import com.example.throttle.model.LimitResult;
+import com.example.throttle.model.LimitSpec;
+import com.example.throttle.model.LimitType;
+import com.example.throttle.model.Mode;
+import com.example.throttle.model.Permit;
+import com.example.throttle.model.RateParams;
+import com.example.throttle.model.Scope;
+import com.example.throttle.model.ThrottleRequest;
+import com.example.throttle.model.UsageEvent;
+import com.example.throttle.model.UsageEventType;
+import com.example.throttle.plan.CachingPlanProvider;
+import com.example.throttle.plan.PlanCatalog;
+import com.example.throttle.plan.PlanDefinition;
+import com.example.throttle.plan.TenantAssignment;
+import com.example.throttle.plan.TenantAssignmentSource;
+import com.example.throttle.spi.LimitStore;
+import com.example.throttle.spi.ThrottleMetrics;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ThrottleEngineTest {
+
+    private static final String POLICY = "emitir-nota";
+
+    // ------------------------------------------------------------ infraestrutura de teste
+
+    static final class MutableClock extends Clock {
+        private final AtomicLong millis;
+        private final ZoneId zone;
+
+        MutableClock(long start) {
+            this(new AtomicLong(start), ZoneId.of("UTC"));
+        }
+
+        private MutableClock(AtomicLong millis, ZoneId zone) {
+            this.millis = millis;
+            this.zone = zone;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId z) {
+            return new MutableClock(millis, z);
+        }
+
+        @Override
+        public Instant instant() {
+            return Instant.ofEpochMilli(millis.get());
+        }
+
+        @Override
+        public long millis() {
+            return millis.get();
+        }
+
+        void advance(Duration d) {
+            millis.addAndGet(d.toMillis());
+        }
+    }
+
+    private static LimitSpec spec(LimitType t, Scope s, String v, Mode m) {
+        return LimitSpec.of(t, s, v, m);
+    }
+
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-11-24T12:00:00Z").toEpochMilli());
+    private final List<UsageEvent> events = new CopyOnWriteArrayList<>();
+    private final Map<String, TenantAssignment> assignments = new HashMap<>();
+
+    private ThrottleEngine engine(LimitStore store, ThrottleSettings settings) {
+        PlanCatalog catalog = new PlanCatalog(List.of(
+                new PlanDefinition("free", null, false, Map.of(POLICY, List.of(
+                        spec(LimitType.RATE, Scope.TENANT, "1/s", Mode.BLOCK),
+                        spec(LimitType.QUOTA, Scope.TENANT, "3/month", Mode.BLOCK),
+                        spec(LimitType.CONCURRENCY, Scope.TENANT, "1", Mode.BLOCK)))),
+                new PlanDefinition("custom", "free", true, Map.of())));
+        TenantAssignmentSource source = tenant ->
+                CompletableFuture.completedFuture(Optional.ofNullable(assignments.get(tenant.value())));
+        CachingPlanProvider plans = new CachingPlanProvider(catalog, source, "free", Duration.ofSeconds(60));
+        return new ThrottleEngine(plans, store, new ClaimTenantResolver("tenant_id"), new ClaimUserResolver("sub"),
+                r -> r.remoteAddress(), event -> {
+            events.add(event);
+            return CompletableFuture.completedFuture(null);
+        }, ThrottleMetrics.NOOP, settings, clock);
+    }
+
+    private ThrottleSettings settings(boolean compensateOnError, ThrottleSettings.FailMode failMode) {
+        ThrottleSettings d = ThrottleSettings.defaults();
+        return new ThrottleSettings(d.keyPrefix(), d.quotaZone(), d.unresolvedTenant(), d.defaultPlan(),
+                d.concurrencyLease(), d.quotaCeiling(), d.rateCeiling(), d.concurrencyCeiling(), d.warnAt(),
+                failMode, true, compensateOnError, d.clientClaim(), Map.of());
+    }
+
+    private ThrottleEngine engine() {
+        return engine(new InMemoryLimitStore(clock), settings(false, ThrottleSettings.FailMode.OPEN));
+    }
+
+    private static ThrottleRequest req(String tenant, String user, String ip) {
+        Map<String, Object> claims = new HashMap<>();
+        if (tenant != null) {
+            claims.put("tenant_id", tenant);
+        }
+        if (user != null) {
+            claims.put("sub", user);
+        }
+        return new ThrottleRequest("POST", "/notas", ip, Map.of(), claims);
+    }
+
+    private static Decision eval(ThrottleEngine e, String policy, List<LimitSpec> defaults, ThrottleRequest r) {
+        return e.evaluate(policy, defaults, r).toCompletableFuture().join();
+    }
+
+    // ------------------------------------------------------------ cenários
+
+    @Test
+    void valorDoPlanoSobrescreveODefaultDaAnotacao() {
+        ThrottleEngine e = engine();
+        List<LimitSpec> anotacao = List.of(spec(LimitType.RATE, Scope.TENANT, "100/s", Mode.BLOCK));
+
+        Decision primeira = eval(e, POLICY, anotacao, req("t1", "u1", "1.1.1.1"));
+        assertTrue(primeira.isAllowed());
+        primeira.complete(false);
+
+        // o plano free diz 1/s; a anotação (100/s) perde
+        Decision segunda = eval(e, POLICY, anotacao, req("t1", "u1", "1.1.1.1"));
+        assertTrue(segunda.isRejected());
+        assertEquals(Rejection.Reason.LIMIT, segunda.rejection().reason());
+        assertEquals(LimitType.RATE, segunda.rejection().limitType());
+    }
+
+    @Test
+    void semPlanoParaAPoliticaValeAAnotacao() {
+        ThrottleEngine e = engine();
+        List<LimitSpec> anotacao = List.of(spec(LimitType.RATE, Scope.TENANT, "2/s", Mode.BLOCK));
+
+        assertTrue(eval(e, "outra", anotacao, req("t1", null, "1.1.1.1")).isAllowed());
+        assertTrue(eval(e, "outra", anotacao, req("t1", null, "1.1.1.1")).isAllowed());
+        assertTrue(eval(e, "outra", anotacao, req("t1", null, "1.1.1.1")).isRejected());
+    }
+
+    @Test
+    void rateReabasteceComOTempo() {
+        ThrottleEngine e = engine();
+        Decision primeira = eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(primeira.isAllowed());
+        primeira.complete(false); // libera a vaga de concorrência; o que sobra bloqueando é o rate
+        Decision bloqueada = eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(bloqueada.isRejected());
+        assertTrue(bloqueada.rejection().retryAfterSeconds() >= 1);
+
+        clock.advance(Duration.ofSeconds(1));
+        assertTrue(eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1")).isAllowed());
+    }
+
+    @Test
+    void cotaEmBlockBloqueiaNoLimite() {
+        ThrottleEngine e = engine();
+        for (int i = 0; i < 3; i++) {
+            Decision d = eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1"));
+            assertTrue(d.isAllowed());
+            d.complete(false);
+            clock.advance(Duration.ofSeconds(2)); // não esbarra no rate de 1/s
+        }
+        Decision quarta = eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(quarta.isRejected());
+        assertEquals(LimitType.QUOTA, quarta.rejection().limitType());
+        assertEquals(Rejection.Reason.LIMIT, quarta.rejection().reason());
+        assertTrue(quarta.rejection().retryAfterSeconds() > 0);
+    }
+
+    @Test
+    void customExcedeACotaGeraEventoEBateNoTeto() {
+        // cota contratada 2, teto 1.5x = 3
+        assignments.put("t-custom", new TenantAssignment("custom", Map.of(POLICY, List.of(
+                LimitSpec.of(LimitType.QUOTA, Scope.TENANT, "2/month", Mode.ALLOW_AND_METER, null, 1.5, null)))));
+        ThrottleEngine e = engine();
+
+        Decision d1 = eval(e, POLICY, List.of(), req("t-custom", "u1", "1.1.1.1"));
+        d1.complete(false);
+        clock.advance(Duration.ofSeconds(2));
+        Decision d2 = eval(e, POLICY, List.of(), req("t-custom", "u1", "1.1.1.1"));
+        d2.complete(false);
+        clock.advance(Duration.ofSeconds(2));
+        assertFalse(d1.overage());
+        assertFalse(d2.overage());
+        assertEquals(0, events.size());
+
+        Decision d3 = eval(e, POLICY, List.of(), req("t-custom", "u1", "1.1.1.1"));
+        d3.complete(false);
+        clock.advance(Duration.ofSeconds(2));
+        assertTrue(d3.isAllowed());
+        assertTrue(d3.overage());
+        assertEquals(1, events.size());
+        UsageEvent ev = events.get(0);
+        assertEquals(UsageEventType.QUOTA_EXCEEDED, ev.eventType());
+        assertEquals("t-custom", ev.tenantId());
+        assertEquals("u1", ev.userId());
+        assertEquals(2L, ev.contracted());
+        assertEquals(3L, ev.observed());
+        assertEquals(1L, ev.excessUnits());
+        assertEquals("2026-11", ev.period());
+
+        Decision d4 = eval(e, POLICY, List.of(), req("t-custom", "u1", "1.1.1.1"));
+        assertTrue(d4.isRejected());
+        assertEquals(Rejection.Reason.HARD_CEILING, d4.rejection().reason());
+        assertEquals(1, events.size()); // rejeitada não gera evento
+    }
+
+    @Test
+    void falhaCompensaACotaEEmiteEventoDeCompensacao() {
+        assignments.put("t-custom", new TenantAssignment("custom", Map.of(POLICY, List.of(
+                LimitSpec.of(LimitType.QUOTA, Scope.TENANT, "2/month", Mode.ALLOW_AND_METER, null, 1.5, null)))));
+        ThrottleEngine e = engine(new InMemoryLimitStore(clock), settings(true, ThrottleSettings.FailMode.OPEN));
+
+        for (int i = 0; i < 2; i++) {
+            eval(e, POLICY, List.of(), req("t-custom", null, "1.1.1.1")).complete(false);
+            clock.advance(Duration.ofSeconds(2));
+        }
+        Decision excedente = eval(e, POLICY, List.of(), req("t-custom", null, "1.1.1.1"));
+        clock.advance(Duration.ofSeconds(2));
+        assertTrue(excedente.overage());
+        excedente.complete(true); // a requisição falhou: devolve a cota
+
+        Decision outra = eval(e, POLICY, List.of(), req("t-custom", null, "1.1.1.1"));
+        assertTrue(outra.overage()); // voltou a contar a partir de 2, então esta é de novo a 3ª
+
+        List<UsageEventType> tipos = new ArrayList<>();
+        events.forEach(ev -> tipos.add(ev.eventType()));
+        assertEquals(List.of(UsageEventType.QUOTA_EXCEEDED, UsageEventType.COMPENSATION, UsageEventType.QUOTA_EXCEEDED), tipos);
+        assertEquals(events.get(0).eventId(), events.get(1).compensates());
+    }
+
+    @Test
+    void concorrenciaLiberaAVagaAoCompletar() {
+        ThrottleEngine e = engine();
+        List<LimitSpec> semRate = List.of(); // plano free: concorrência 1, rate 1/s
+        Decision primeira = eval(e, POLICY, semRate, req("t1", null, "1.1.1.1"));
+        assertTrue(primeira.isAllowed());
+
+        clock.advance(Duration.ofSeconds(2));
+        Decision segunda = eval(e, POLICY, semRate, req("t1", null, "1.1.1.1"));
+        assertTrue(segunda.isRejected());
+        assertEquals(LimitType.CONCURRENCY, segunda.rejection().limitType());
+
+        primeira.complete(false);
+        Decision terceira = eval(e, POLICY, semRate, req("t1", null, "1.1.1.1"));
+        assertTrue(terceira.isAllowed());
+    }
+
+    @Test
+    void rejeicaoDesfazAsVagasJaAdquiridas() {
+        assignments.put("t2", new TenantAssignment("free", Map.of(POLICY, List.of(
+                spec(LimitType.CONCURRENCY, Scope.TENANT, "2", Mode.BLOCK)))));
+        ThrottleEngine e = engine();
+
+        Decision d1 = eval(e, POLICY, List.of(), req("t2", null, "1.1.1.1")); // vaga 1 (fica presa)
+        assertTrue(d1.isAllowed());
+        Decision d2 = eval(e, POLICY, List.of(), req("t2", null, "1.1.1.1")); // pega vaga 2, mas o rate bloqueia
+        assertTrue(d2.isRejected());
+        assertEquals(LimitType.RATE, d2.rejection().limitType());
+
+        clock.advance(Duration.ofSeconds(2));
+        // se a vaga da requisição rejeitada tivesse vazado, haveria 2 ativas e esta seria barrada
+        Decision d3 = eval(e, POLICY, List.of(), req("t2", null, "1.1.1.1"));
+        assertTrue(d3.isAllowed());
+    }
+
+    @Test
+    void tenantNaoResolvidoENegadoPorPadrao() {
+        Decision d = eval(engine(), POLICY, List.of(), req(null, "u1", "1.1.1.1"));
+        assertTrue(d.isRejected());
+        assertEquals(Rejection.Reason.UNRESOLVED_TENANT, d.rejection().reason());
+    }
+
+    @Test
+    void escopoSemIdentidadeNaoSeAplica() {
+        ThrottleEngine e = engine();
+        List<LimitSpec> porUsuario = List.of(spec(LimitType.RATE, Scope.USER, "1/s", Mode.BLOCK));
+        // sem "sub" no token, o limite por USER não se aplica; o do plano (TENANT 1/s) é espaçado pelo relógio
+        for (int i = 0; i < 3; i++) {
+            Decision d = eval(e, "so-usuario", porUsuario, req("t3", null, "1.1.1.1"));
+            assertTrue(d.isAllowed());
+        }
+    }
+
+    @Test
+    void falhaDoStoreRespeitaOFailMode() {
+        LimitStore quebrado = new LimitStore() {
+            private <T> CompletionStage<T> boom() {
+                return CompletableFuture.failedFuture(new IllegalStateException("redis fora do ar"));
+            }
+
+            @Override
+            public CompletionStage<LimitResult> tryConsumeRate(String key, RateParams p, Mode mode) {
+                return boom();
+            }
+
+            @Override
+            public CompletionStage<LimitResult> consumeQuota(String key, long limit, long ceiling, Mode mode, long units, long ttl) {
+                return boom();
+            }
+
+            @Override
+            public CompletionStage<AcquireResult> acquire(String key, long max, long ceiling, Mode mode, Duration lease) {
+                return boom();
+            }
+
+            @Override
+            public CompletionStage<Void> release(Permit permit) {
+                return boom();
+            }
+
+            @Override
+            public CompletionStage<Void> compensateQuota(String key, long units) {
+                return boom();
+            }
+        };
+
+        Decision aberto = eval(engine(quebrado, settings(false, ThrottleSettings.FailMode.OPEN)),
+                POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(aberto.isAllowed());
+
+        Decision fechado = eval(engine(quebrado, settings(false, ThrottleSettings.FailMode.CLOSED)),
+                POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(fechado.isRejected());
+        assertEquals(Rejection.Reason.STORE_UNAVAILABLE, fechado.rejection().reason());
+        assertNull(fechado.rejection().scope());
+    }
+}

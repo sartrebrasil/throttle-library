@@ -1,0 +1,97 @@
+package com.example.throttle.plan;
+
+import com.example.throttle.model.LimitId;
+import com.example.throttle.model.LimitSpec;
+import com.example.throttle.model.TenantId;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Combina {@link PlanCatalog} + {@link TenantAssignmentSource} com cache por tenant (TTL).
+ * Tenant sem atribuição usa o plano default. Carregamentos concorrentes do mesmo tenant são deduplicados
+ * e falhas não ficam em cache.
+ */
+public final class CachingPlanProvider implements PlanProvider {
+
+    private record Entry(CompletableFuture<ResolvedPlan> future, long loadedAtNanos) {
+    }
+
+    private final PlanCatalog catalog;
+    private final TenantAssignmentSource source;
+    private final String defaultPlan;
+    private final long ttlNanos;
+    private final ConcurrentHashMap<TenantId, Entry> cache = new ConcurrentHashMap<>();
+
+    public CachingPlanProvider(PlanCatalog catalog, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
+        if (!catalog.isEmpty() && !catalog.contains(defaultPlan)) {
+            throw new IllegalStateException("Plano default '" + defaultPlan + "' não existe no catálogo " + catalog.names());
+        }
+        this.catalog = catalog;
+        this.source = source;
+        this.defaultPlan = defaultPlan;
+        this.ttlNanos = ttl.toNanos();
+    }
+
+    @Override
+    public CompletionStage<ResolvedPlan> resolve(TenantId tenant) {
+        long now = System.nanoTime();
+        Entry cached = cache.get(tenant);
+        if (cached != null && now - cached.loadedAtNanos() < ttlNanos) {
+            return cached.future();
+        }
+        Entry fresh = new Entry(load(tenant), now);
+        cache.put(tenant, fresh);
+        fresh.future().whenComplete((r, ex) -> {
+            if (ex != null) {
+                cache.remove(tenant, fresh);
+            }
+        });
+        return fresh.future();
+    }
+
+    @Override
+    public CompletionStage<ResolvedPlan> defaultPlan(String planName) {
+        return CompletableFuture.completedFuture(new ResolvedPlan(null, planName, plansOf(planName)));
+    }
+
+    /** Descarta o cache de um tenant (ex.: após troca de plano). */
+    public void invalidate(TenantId tenant) {
+        cache.remove(tenant);
+    }
+
+    private CompletableFuture<ResolvedPlan> load(TenantId tenant) {
+        CompletionStage<Optional<TenantAssignment>> stage;
+        try {
+            stage = source.find(tenant);
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+        return stage.thenApply(opt -> build(tenant, opt.orElseGet(() -> new TenantAssignment(defaultPlan, Map.of()))))
+                .toCompletableFuture();
+    }
+
+    private ResolvedPlan build(TenantId tenant, TenantAssignment a) {
+        Map<String, Map<LimitId, LimitSpec>> merged = new LinkedHashMap<>();
+        plansOf(a.plan()).forEach((policy, limits) -> merged.put(policy, new LinkedHashMap<>(limits)));
+        for (Map.Entry<String, List<LimitSpec>> e : a.overrides().entrySet()) {
+            Map<LimitId, LimitSpec> m = merged.computeIfAbsent(e.getKey(), k -> new LinkedHashMap<>());
+            e.getValue().forEach(l -> m.put(l.id(), l));
+        }
+        return new ResolvedPlan(tenant, a.plan(), merged);
+    }
+
+    /** Catálogo vazio significa "sem planos": só valem as anotações e os defaults globais. */
+    private Map<String, Map<LimitId, LimitSpec>> plansOf(String planName) {
+        if (catalog.isEmpty() && planName.equals(defaultPlan)) {
+            return Map.of();
+        }
+        return catalog.policiesOf(planName);
+    }
+}
