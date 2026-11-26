@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.reactive.result.method.annotation.RequestMappingHandlerMapping;
@@ -42,6 +43,7 @@ public class ThrottleReactiveAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public ThrottleWebFilter throttleWebFilter(ThrottleEngine engine,
+                                               @Qualifier("requestMappingHandlerMapping")
                                                RequestMappingHandlerMapping handlerMapping,
                                                ReactiveClaimsExtractor claims,
                                                ThrottleProperties props) {

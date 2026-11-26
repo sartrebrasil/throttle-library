@@ -14,21 +14,21 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Três endpoints. Os valores da anotação são o default; o plano do tenant (banco) os substitui
- * quando declara o mesmo par tipo+escopo.
+ * Três endpoints. A anotação omite a policy para usar a chave derivada do verbo e do path;
+ * o plano do tenant (banco) declara os limites com a mesma chave.
  */
 @RestController
 @RequestMapping("/notas")
 public class NotaController {
 
     @PostMapping
-    @Throttled(policy = "emitir-nota")
+    @Throttled
     Nota emitir(@RequestHeader(HeaderTenantResolver.HEADER) String tenant) {
         return new Nota(tenant, "emitida");
     }
 
     @GetMapping
-    @Throttled(policy = "listar-notas", limits = {
+    @Throttled(limits = {
             @Limit(type = LimitType.RATE, scope = Scope.TENANT, value = "20/s"),
             @Limit(type = LimitType.RATE, scope = Scope.IP, value = "30/s", burst = 40)
     })
@@ -37,7 +37,7 @@ public class NotaController {
     }
 
     @GetMapping("/{id}")
-    @Throttled(policy = "consultar-nota", rate = "15/s")
+    @Throttled(rate = "15/s")
     Nota consultar(@RequestHeader(HeaderTenantResolver.HEADER) String tenant, @PathVariable String id) {
         return new Nota(tenant, id);
     }

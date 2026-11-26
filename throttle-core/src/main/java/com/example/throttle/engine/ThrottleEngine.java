@@ -75,6 +75,7 @@ public final class ThrottleEngine {
     /** Avalia uma requisição, resolvendo tenant, usuário e IP com os resolvers configurados. */
     public CompletionStage<Decision> evaluate(String policy, Collection<LimitSpec> annotationLimits,
                                               ThrottleRequest request) {
+        requirePolicy(policy);
         CompletionStage<Optional<TenantId>> tenantStage;
         try {
             tenantStage = tenantResolver.resolve(request);
@@ -96,6 +97,7 @@ public final class ThrottleEngine {
     /** Avalia para uma identidade já resolvida (API programática, filas). */
     public CompletionStage<Decision> evaluate(String policy, Collection<LimitSpec> annotationLimits,
                                               ThrottleSubject subject, String correlationId) {
+        requirePolicy(policy);
         CompletionStage<ResolvedPlan> plan;
         try {
             if (subject.tenant() == null) {
@@ -120,6 +122,12 @@ public final class ThrottleEngine {
                                 new Rejection(policy, null, null, Rejection.Reason.TENANT_SUSPENDED, 0)))
                         : run(policy, merge(policy, annotationLimits, p), subject, correlationId))
                 .handle((d, ex) -> ex == null ? d : onFailure(policy, ex));
+    }
+
+    private static void requirePolicy(String policy) {
+        if (policy == null || policy.isBlank()) {
+            throw new IllegalArgumentException("policy não pode ser vazia");
+        }
     }
 
     // ---------------------------------------------------------------- composição de valores

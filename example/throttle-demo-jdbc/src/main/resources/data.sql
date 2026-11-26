@@ -14,22 +14,22 @@ INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default) VAL
     ('p-custom', 'custom', 1, 'Custom', 'p-enterprise', TRUE);
 
 INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
-    ('l-free-rate', 'p-free', 'emitir-nota', 'RATE', 'TENANT', '30/s', 'BLOCK'),
-    ('l-free-quota', 'p-free', 'emitir-nota', 'QUOTA', 'TENANT', '2/month', 'BLOCK'),
-    ('l-free-conc', 'p-free', 'emitir-nota', 'CONCURRENCY', 'TENANT', '2', 'BLOCK'),
-    ('l-free-list', 'p-free', 'listar-notas', 'RATE', 'TENANT', '5/s', 'BLOCK'),
-    ('l-free-get', 'p-free', 'consultar-nota', 'RATE', 'TENANT', '10/s', 'BLOCK');
+    ('l-free-rate', 'p-free', 'POST /notas', 'RATE', 'TENANT', '30/s', 'BLOCK'),
+    ('l-free-quota', 'p-free', 'POST /notas', 'QUOTA', 'TENANT', '2/month', 'BLOCK'),
+    ('l-free-conc', 'p-free', 'POST /notas', 'CONCURRENCY', 'TENANT', '2', 'BLOCK'),
+    ('l-free-list', 'p-free', 'GET /notas', 'RATE', 'TENANT', '5/s', 'BLOCK'),
+    ('l-free-get', 'p-free', 'GET /notas/{}', 'RATE', 'TENANT', '10/s', 'BLOCK');
 INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode, burst) VALUES
-    ('l-free-list-ip', 'p-free', 'listar-notas', 'RATE', 'IP', '8/s', 'BLOCK', 12);
+    ('l-free-list-ip', 'p-free', 'GET /notas', 'RATE', 'IP', '8/s', 'BLOCK', 12);
 
 INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
-    ('l-basic-rate', 'p-basic', 'emitir-nota', 'RATE', 'TENANT', '30/s', 'BLOCK'),
-    ('l-basic-quota', 'p-basic', 'emitir-nota', 'QUOTA', 'TENANT', '20/month', 'BLOCK');
+    ('l-basic-rate', 'p-basic', 'POST /notas', 'RATE', 'TENANT', '30/s', 'BLOCK'),
+    ('l-basic-quota', 'p-basic', 'POST /notas', 'QUOTA', 'TENANT', '20/month', 'BLOCK');
 
 INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
-    ('l-ent-rate', 'p-enterprise', 'emitir-nota', 'RATE', 'TENANT', '100/s', 'BLOCK'),
-    ('l-ent-quota', 'p-enterprise', 'emitir-nota', 'QUOTA', 'TENANT', '1000/month', 'BLOCK'),
-    ('l-ent-conc', 'p-enterprise', 'emitir-nota', 'CONCURRENCY', 'TENANT', '20', 'BLOCK');
+    ('l-ent-rate', 'p-enterprise', 'POST /notas', 'RATE', 'TENANT', '100/s', 'BLOCK'),
+    ('l-ent-quota', 'p-enterprise', 'POST /notas', 'QUOTA', 'TENANT', '1000/month', 'BLOCK'),
+    ('l-ent-conc', 'p-enterprise', 'POST /notas', 'CONCURRENCY', 'TENANT', '20', 'BLOCK');
 
 INSERT INTO tenant_plan (id, tenant_id, plan_id, valid_from) VALUES
     ('tp-acme', 'acme', 'p-free', CURRENT_TIMESTAMP),

@@ -110,6 +110,14 @@ Nesse modo o YAML de `throttle.plans` e `throttle.tenants` não entra: planos, l
 overrides vêm das tabelas. A chave do plano no catálogo é `código@versão`; `throttle.default-plan` continua
 sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.
 
+Em endpoints MVC/WebFlux, `@Throttled` pode omitir `policy`: a chave será derivada como
+`MÉTODO /path/{}` (por exemplo, `POST /notas` ou `GET /notas/{}`). O path usa o padrão da rota,
+não o valor concreto do parâmetro. Para compartilhar uma cota entre endpoints, informe uma `policy`
+explícita nos métodos e use essa mesma chave no plano; chamadas via `ThrottleService` continuam
+exigindo a chave explicitamente.
+Em YAML, chaves derivadas precisam de colchetes para preservar espaços e caracteres da rota:
+`"[POST /notas]":` e `"[GET /notas/{}]":`.
+
 Os dois exemplos em `example/` sobem essa API (três endpoints). O tenant vem do header `X-Tenant-Id`.
 O de YAML guarda planos e tenants em `throttle.*`. O de JDBC usa H2 em memória (`data.sql`).
 

@@ -1,5 +1,7 @@
 package com.example.throttle.demo.jdbc;
 
+import com.example.throttle.model.TenantId;
+import com.example.throttle.plan.PlanProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -7,6 +9,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -20,6 +23,16 @@ class NotaThrottleTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    PlanProvider plans;
+
+    @Test
+    void jdbcCatalogUsesDerivedPostKey() {
+        assertTrue(plans.resolve(new TenantId("acme")).toCompletableFuture().join()
+                .limits("POST /notas").containsKey(new com.example.throttle.model.LimitId(
+                        com.example.throttle.model.LimitType.QUOTA, com.example.throttle.model.Scope.TENANT)));
+    }
 
     @Test
     void missingTenantIsForbidden() throws Exception {
@@ -70,9 +83,11 @@ class NotaThrottleTest {
     void listAndGetUseTheirOwnPolicies() throws Exception {
         mvc.perform(get("/notas").header("X-Tenant-Id", "globex"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Limit", "5"))
                 .andExpect(jsonPath("$[0].tenant").value("globex"));
         mvc.perform(get("/notas/nfe-9").header("X-Tenant-Id", "globex"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Limit", "10"))
                 .andExpect(jsonPath("$.id").value("nfe-9"));
     }
 

@@ -9,8 +9,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -41,8 +44,10 @@ public class ThrottleServletAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ThrottleInterceptor throttleInterceptor(ThrottleEngine engine, ServletClaimsExtractor claims) {
-        return new ThrottleInterceptor(engine, claims);
+    public ThrottleInterceptor throttleInterceptor(ThrottleEngine engine, ServletClaimsExtractor claims,
+                                                   @Qualifier("requestMappingHandlerMapping")
+                                                   ObjectProvider<RequestMappingHandlerMapping> handlerMapping) {
+        return new ThrottleInterceptor(engine, claims, handlerMapping::getObject);
     }
 
     @Bean

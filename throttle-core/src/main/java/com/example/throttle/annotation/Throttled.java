@@ -20,8 +20,11 @@ import java.lang.annotation.Target;
 @Documented
 public @interface Throttled {
 
-    /** Nome lógico da política; é a chave de busca nos planos. */
-    String policy();
+    /**
+     * Nome lógico da política; é a chave de busca nos planos.
+     * Em endpoints HTTP vazio significa derivar {@code MÉTODO /path/{}}.
+     */
+    String policy() default "";
 
     /** Ex.: {@code "10/s"}. Vazio = sem default de rate. */
     String rate() default "";

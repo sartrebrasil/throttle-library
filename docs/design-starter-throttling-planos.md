@@ -24,7 +24,7 @@ Biblioteca Java (Maven) com starter Spring Boot autoconfigurável que aplica **r
 
 | Termo | Significado |
 |---|---|
-| Política (`policy`) | Nome lógico de um conjunto de limites, ex.: `emitir-nota`. É a chave de busca nos planos. |
+| Política (`policy`) | Chave de um conjunto de limites. Pode ser explícita (`emitir-nota`) ou, em endpoints HTTP, derivada como `MÉTODO /path/{}`. |
 | Limite (`limit`) | Combinação de tipo + escopo + valor + modo. |
 | Tipo | `RATE`, `QUOTA`, `CONCURRENCY`. |
 | Escopo | `IP`, `USER`, `TENANT`. |
@@ -39,7 +39,7 @@ Biblioteca Java (Maven) com starter Spring Boot autoconfigurável que aplica **r
 | `throttle-store-memory` | `LimitStore` em memória (testes e instância única). | core |
 | `throttle-store-redis` | `LimitStore` com Lettuce assíncrono e scripts Lua atômicos (token bucket próprio, cota e concorrência). | core |
 | `throttle-store-bucket4j` | `LimitStore` alternativo (opcional): rate via Bucket4j + Lettuce; cota e concorrência delegadas ao `throttle-store-redis`. | core |
-| `throttle-plans-jdbc` | `TenantAssignmentSource` JDBC (plano e overrides por tenant); o cache fica no `CachingPlanProvider` do core. | core |
+| `throttle-plans-jdbc` | Catálogo JDBC de tenants, planos, limites, contratação e overrides; o cache fica no `CachingPlanProvider` do core. | core |
 | `throttle-web-servlet` | `HandlerInterceptor` para MVC. | core, spring-webmvc |
 | `throttle-web-reactive` | `WebFilter` para WebFlux. | core, spring-webflux |
 | `throttle-spring-boot-autoconfigure` | Autoconfiguração e `@ConfigurationProperties`. | todos (opcionais) |
@@ -121,7 +121,7 @@ Sem plano resolvido, a anotação vale sozinha. Quando o tenant não pode ser re
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Throttled {
-    String policy();                         // obrigatório: chave nos planos
+    String policy() default "";              // vazio em HTTP: MÉTODO /path/{}
     String rate() default "";                // "10/s"
     String quota() default "";               // "5000/month"
     int concurrency() default -1;            // -1 = não definido
@@ -138,6 +138,13 @@ public @interface Limit {
 ```
 
 Os atalhos `rate/quota/concurrency` valem para todos os `scopes` declarados. Para escopos diferentes por tipo, usar `limits`. A anotação em classe vale para todos os métodos; a do método tem precedência.
+
+Em MVC/WebFlux, quando `policy` está vazia, a chave é derivada do verbo HTTP e do padrão da rota:
+`POST /notas`, `GET /notas` e `GET /notas/{}` são chaves diferentes. O valor concreto de uma
+variável não entra na chave. Uma anotação sem `policy` precisa corresponder a um único verbo e
+path; para compartilhar uma cota entre endpoints, informe uma `policy` explícita nos métodos.
+Em YAML, as chaves derivadas devem usar colchetes, por exemplo `"[POST /notas]":` e
+`"[GET /notas/{}]":`, para que o binding preserve espaços, barras e chaves.
 
 ## 7. SPIs (pontos de extensão)
 

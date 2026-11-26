@@ -18,9 +18,6 @@ public final class ThrottleAnnotations {
     }
 
     public static ThrottlePolicy parse(Throttled t) {
-        if (t.policy().isBlank()) {
-            throw new IllegalArgumentException("@Throttled exige policy não vazia");
-        }
         Map<LimitId, LimitSpec> byId = new LinkedHashMap<>();
         for (Scope scope : t.scopes()) {
             if (!t.rate().isBlank()) {
