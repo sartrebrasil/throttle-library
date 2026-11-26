@@ -1,10 +1,41 @@
-INSERT INTO throttle_tenant_plan (tenant_id, plan) VALUES
-    ('acme', 'free'),
-    ('beta', 'basic'),
-    ('globex', 'enterprise'),
-    ('umbrella', 'custom');
+INSERT INTO tenant (id, name) VALUES
+    ('acme', 'Acme'),
+    ('beta', 'Beta'),
+    ('globex', 'Globex'),
+    ('umbrella', 'Umbrella');
 
-INSERT INTO throttle_tenant_override
-    (tenant_id, policy, limit_type, scope, limit_value, mode, ceiling)
-VALUES
-    ('umbrella', 'emitir-nota', 'QUOTA', 'TENANT', '2/month', 'ALLOW_AND_METER', 4);
+INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default) VALUES
+    ('p-free', 'free', 1, 'Free', NULL, FALSE);
+INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default) VALUES
+    ('p-basic', 'basic', 1, 'Basic', 'p-free', FALSE);
+INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default) VALUES
+    ('p-enterprise', 'enterprise', 1, 'Enterprise', 'p-basic', FALSE);
+INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default) VALUES
+    ('p-custom', 'custom', 1, 'Custom', 'p-enterprise', TRUE);
+
+INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
+    ('l-free-rate', 'p-free', 'emitir-nota', 'RATE', 'TENANT', '30/s', 'BLOCK'),
+    ('l-free-quota', 'p-free', 'emitir-nota', 'QUOTA', 'TENANT', '2/month', 'BLOCK'),
+    ('l-free-conc', 'p-free', 'emitir-nota', 'CONCURRENCY', 'TENANT', '2', 'BLOCK'),
+    ('l-free-list', 'p-free', 'listar-notas', 'RATE', 'TENANT', '5/s', 'BLOCK'),
+    ('l-free-get', 'p-free', 'consultar-nota', 'RATE', 'TENANT', '10/s', 'BLOCK');
+INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode, burst) VALUES
+    ('l-free-list-ip', 'p-free', 'listar-notas', 'RATE', 'IP', '8/s', 'BLOCK', 12);
+
+INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
+    ('l-basic-rate', 'p-basic', 'emitir-nota', 'RATE', 'TENANT', '30/s', 'BLOCK'),
+    ('l-basic-quota', 'p-basic', 'emitir-nota', 'QUOTA', 'TENANT', '20/month', 'BLOCK');
+
+INSERT INTO plan_limit (id, plan_id, policy, limit_type, scope, limit_value, mode) VALUES
+    ('l-ent-rate', 'p-enterprise', 'emitir-nota', 'RATE', 'TENANT', '100/s', 'BLOCK'),
+    ('l-ent-quota', 'p-enterprise', 'emitir-nota', 'QUOTA', 'TENANT', '1000/month', 'BLOCK'),
+    ('l-ent-conc', 'p-enterprise', 'emitir-nota', 'CONCURRENCY', 'TENANT', '20', 'BLOCK');
+
+INSERT INTO tenant_plan (id, tenant_id, plan_id, valid_from) VALUES
+    ('tp-acme', 'acme', 'p-free', CURRENT_TIMESTAMP),
+    ('tp-beta', 'beta', 'p-basic', CURRENT_TIMESTAMP),
+    ('tp-globex', 'globex', 'p-enterprise', CURRENT_TIMESTAMP),
+    ('tp-umbrella', 'umbrella', 'p-custom', CURRENT_TIMESTAMP);
+
+INSERT INTO tenant_limit_override (id, tenant_plan_id, plan_limit_id, limit_value, mode, ceiling, reason) VALUES
+    ('o-umbrella', 'tp-umbrella', 'l-ent-quota', '2/month', 'ALLOW_AND_METER', 4, 'contrato custom');

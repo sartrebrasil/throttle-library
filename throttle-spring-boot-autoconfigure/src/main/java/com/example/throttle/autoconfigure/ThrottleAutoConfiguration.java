@@ -8,7 +8,9 @@ import com.example.throttle.identity.ClaimTenantResolver;
 import com.example.throttle.identity.ClaimUserResolver;
 import com.example.throttle.identity.DefaultClientIpResolver;
 import com.example.throttle.plan.CachingPlanProvider;
+import com.example.throttle.plan.FixedPlanCatalogSource;
 import com.example.throttle.plan.PlanCatalog;
+import com.example.throttle.plan.PlanCatalogSource;
 import com.example.throttle.plan.PlanProvider;
 import com.example.throttle.plan.TenantAssignmentSource;
 import com.example.throttle.spi.ClientIpResolver;
@@ -42,9 +44,10 @@ public class ThrottleAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean
-    public PlanCatalog throttlePlanCatalog(ThrottleProperties props) {
-        return ThrottlePropertiesMapper.catalog(props);
+    @ConditionalOnMissingBean(PlanCatalogSource.class)
+    public PlanCatalogSource throttlePlanCatalogSource(ThrottleProperties props) {
+        PlanCatalog catalog = ThrottlePropertiesMapper.catalog(props);
+        return new FixedPlanCatalogSource(catalog, props.getDefaultPlan());
     }
 
     @Bean
@@ -55,9 +58,9 @@ public class ThrottleAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(PlanProvider.class)
-    public PlanProvider throttlePlanProvider(PlanCatalog catalog, TenantAssignmentSource source,
+    public PlanProvider throttlePlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source,
                                              ThrottleProperties props) {
-        return new CachingPlanProvider(catalog, source, props.getDefaultPlan(), props.getPlanCacheTtl());
+        return new CachingPlanProvider(catalogs, source, props.getDefaultPlan(), props.getPlanCacheTtl());
     }
 
     @Bean

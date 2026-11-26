@@ -115,7 +115,10 @@ public final class ThrottleEngine {
             return CompletableFuture.completedFuture(onFailure(policy, e));
         }
         return plan
-                .thenCompose(p -> run(policy, merge(policy, annotationLimits, p), subject, correlationId))
+                .thenCompose(p -> p.suspended()
+                        ? CompletableFuture.completedFuture(Decision.rejected(
+                                new Rejection(policy, null, null, Rejection.Reason.TENANT_SUSPENDED, 0)))
+                        : run(policy, merge(policy, annotationLimits, p), subject, correlationId))
                 .handle((d, ex) -> ex == null ? d : onFailure(policy, ex));
     }
 

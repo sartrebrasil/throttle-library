@@ -22,6 +22,7 @@ import com.example.throttle.plan.PlanCatalog;
 import com.example.throttle.plan.PlanDefinition;
 import com.example.throttle.plan.TenantAssignment;
 import com.example.throttle.plan.TenantAssignmentSource;
+import com.example.throttle.plan.TenantLookup;
 import com.example.throttle.spi.LimitStore;
 import com.example.throttle.spi.ThrottleMetrics;
 import org.junit.jupiter.api.Test;
@@ -34,8 +35,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -96,6 +99,7 @@ class ThrottleEngineTest {
     private final MutableClock clock = new MutableClock(Instant.parse("2026-11-24T12:00:00Z").toEpochMilli());
     private final List<UsageEvent> events = new CopyOnWriteArrayList<>();
     private final Map<String, TenantAssignment> assignments = new HashMap<>();
+    private final Set<String> suspended = new HashSet<>();
 
     private ThrottleEngine engine(LimitStore store, ThrottleSettings settings) {
         PlanCatalog catalog = new PlanCatalog(List.of(
@@ -104,8 +108,14 @@ class ThrottleEngineTest {
                         spec(LimitType.QUOTA, Scope.TENANT, "3/month", Mode.BLOCK),
                         spec(LimitType.CONCURRENCY, Scope.TENANT, "1", Mode.BLOCK)))),
                 new PlanDefinition("custom", "free", true, Map.of())));
-        TenantAssignmentSource source = tenant ->
-                CompletableFuture.completedFuture(Optional.ofNullable(assignments.get(tenant.value())));
+        TenantAssignmentSource source = tenant -> {
+            if (suspended.contains(tenant.value())) {
+                return CompletableFuture.completedFuture(TenantLookup.suspended());
+            }
+            TenantAssignment assignment = assignments.get(tenant.value());
+            return CompletableFuture.completedFuture(
+                    assignment == null ? TenantLookup.unknown() : TenantLookup.active(assignment));
+        };
         CachingPlanProvider plans = new CachingPlanProvider(catalog, source, "free", Duration.ofSeconds(60));
         return new ThrottleEngine(plans, store, new ClaimTenantResolver("tenant_id"), new ClaimUserResolver("sub"),
                 r -> r.remoteAddress(), event -> {
@@ -293,6 +303,48 @@ class ThrottleEngineTest {
         // se a vaga da requisição rejeitada tivesse vazado, haveria 2 ativas e esta seria barrada
         Decision d3 = eval(e, POLICY, List.of(), req("t2", null, "1.1.1.1"));
         assertTrue(d3.isAllowed());
+    }
+
+    @Test
+    void tenantSuspensoNaoConsomeContador() {
+        suspended.add("parado");
+        AtomicInteger hits = new AtomicInteger();
+        LimitStore store = new LimitStore() {
+            private final InMemoryLimitStore delegate = new InMemoryLimitStore(clock);
+
+            @Override
+            public CompletionStage<LimitResult> tryConsumeRate(String key, RateParams p, Mode mode) {
+                hits.incrementAndGet();
+                return delegate.tryConsumeRate(key, p, mode);
+            }
+
+            @Override
+            public CompletionStage<LimitResult> consumeQuota(String key, long limit, long ceiling, Mode mode, long units, long ttl) {
+                hits.incrementAndGet();
+                return delegate.consumeQuota(key, limit, ceiling, mode, units, ttl);
+            }
+
+            @Override
+            public CompletionStage<AcquireResult> acquire(String key, long max, long ceiling, Mode mode, Duration lease) {
+                hits.incrementAndGet();
+                return delegate.acquire(key, max, ceiling, mode, lease);
+            }
+
+            @Override
+            public CompletionStage<Void> release(Permit permit) {
+                return delegate.release(permit);
+            }
+
+            @Override
+            public CompletionStage<Void> compensateQuota(String key, long units) {
+                return delegate.compensateQuota(key, units);
+            }
+        };
+        Decision d = eval(engine(store, settings(false, ThrottleSettings.FailMode.OPEN)),
+                POLICY, List.of(), req("parado", null, "1.1.1.1"));
+        assertTrue(d.isRejected());
+        assertEquals(Rejection.Reason.TENANT_SUSPENDED, d.rejection().reason());
+        assertEquals(0, hits.get());
     }
 
     @Test

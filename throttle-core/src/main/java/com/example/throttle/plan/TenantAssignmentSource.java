@@ -2,7 +2,6 @@ package com.example.throttle.plan;
 
 import com.example.throttle.model.TenantId;
 
-import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -12,5 +11,5 @@ import java.util.concurrent.CompletionStage;
  */
 public interface TenantAssignmentSource {
 
-    CompletionStage<Optional<TenantAssignment>> find(TenantId tenant);
+    CompletionStage<TenantLookup> find(TenantId tenant);
 }

@@ -3,9 +3,9 @@ package com.example.throttle.autoconfigure;
 import com.example.throttle.model.TenantId;
 import com.example.throttle.plan.TenantAssignment;
 import com.example.throttle.plan.TenantAssignmentSource;
+import com.example.throttle.plan.TenantLookup;
 
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -19,7 +19,9 @@ final class PropertiesTenantAssignmentSource implements TenantAssignmentSource {
     }
 
     @Override
-    public CompletionStage<Optional<TenantAssignment>> find(TenantId tenant) {
-        return CompletableFuture.completedFuture(Optional.ofNullable(assignments.get(tenant.value())));
+    public CompletionStage<TenantLookup> find(TenantId tenant) {
+        TenantAssignment assignment = assignments.get(tenant.value());
+        return CompletableFuture.completedFuture(
+                assignment == null ? TenantLookup.unknown() : TenantLookup.active(assignment));
     }
 }

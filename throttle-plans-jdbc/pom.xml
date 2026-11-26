@@ -10,7 +10,7 @@
     </parent>
     <artifactId>throttle-plans-jdbc</artifactId>
     <name>throttle-plans-jdbc</name>
-    <description>TenantAssignmentSource JDBC (plano e overrides por tenant)</description>
+    <description>Catálogo de planos e contratação por tenant, lidos por JDBC</description>
     <dependencies>
         <dependency>
             <groupId>com.example.throttle</groupId>
@@ -19,6 +19,16 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

@@ -17,7 +17,7 @@ public final class ThrottleHttp {
     public static int status(Rejection r) {
         return switch (r.reason()) {
             case LIMIT, HARD_CEILING -> 429;
-            case UNRESOLVED_TENANT -> 403;
+            case UNRESOLVED_TENANT, TENANT_SUSPENDED -> 403;
             case STORE_UNAVAILABLE -> 503;
         };
     }
@@ -51,6 +51,10 @@ public final class ThrottleHttp {
             case UNRESOLVED_TENANT -> {
                 title = "Forbidden";
                 type = "urn:throttle:unresolved-tenant";
+            }
+            case TENANT_SUSPENDED -> {
+                title = "Forbidden";
+                type = "urn:throttle:tenant-suspended";
             }
             case STORE_UNAVAILABLE -> {
                 title = "Service Unavailable";

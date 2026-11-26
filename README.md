@@ -13,7 +13,7 @@ Veja o documento de design (`docs/design-starter-throttling-planos.md`) para as 
 | `throttle-store-memory` | `InMemoryLimitStore` (testes e instância única). |
 | `throttle-store-redis` | `RedisLimitStore`: Lettuce assíncrono + scripts Lua atômicos. Redis 6+. |
 | `throttle-store-bucket4j` | `Bucket4jLimitStore`: rate via Bucket4j (Lettuce, assíncrono); cota e concorrência delegadas ao store Redis. Opcional. |
-| `throttle-plans-jdbc` | `JdbcTenantAssignmentSource` (plano e overrides por tenant no banco) + `schema.sql`. |
+| `throttle-plans-jdbc` | Catálogo JDBC: tenant, plano versionado, limite, contratação e override. |
 | `throttle-web-servlet` | `ThrottleInterceptor` (Spring MVC). |
 | `throttle-web-reactive` | `ThrottleWebFilter` (WebFlux). |
 | `throttle-spring-boot-autoconfigure` | Autoconfiguração e `throttle.*`. |
@@ -104,10 +104,14 @@ throttle:
           - { type: QUOTA, scope: TENANT, value: 200000/month, mode: ALLOW_AND_METER, ceiling-multiplier: 1.5 }
 ```
 
-Para ler plano e overrides do banco: `throttle.tenant-source: jdbc` e aplique `db/throttle/schema.sql`.
+Para ler o cadastro do banco: `throttle.tenant-source: jdbc`. H2 usa `db/throttle/schema.sql`;
+PostgreSQL usa `db/throttle/schema-postgres.sql` (índice parcial da contratação aberta).
+Nesse modo o YAML de `throttle.plans` e `throttle.tenants` não entra: planos, limites, contratação e
+overrides vêm das tabelas. A chave do plano no catálogo é `código@versão`; `throttle.default-plan` continua
+sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.
+
 Os dois exemplos em `example/` sobem essa API (três endpoints). O tenant vem do header `X-Tenant-Id`.
-O de YAML guarda a atribuição em `throttle.tenants`; o de JDBC usa H2 em memória (`data.sql`). O catálogo
-(`free`, `basic`, `enterprise`, `custom`) fica no YAML nos dois — o banco não guarda a definição dos planos.
+O de YAML guarda planos e tenants em `throttle.*`. O de JDBC usa H2 em memória (`data.sql`).
 
 ### Precedência de valores
 

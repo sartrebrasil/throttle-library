@@ -22,8 +22,7 @@ import java.util.List;
 public class NotaController {
 
     @PostMapping
-    @Throttled(policy = "emitir-nota", rate = "10/s", quota = "100/month", concurrency = 5,
-            scopes = {Scope.TENANT})
+    @Throttled(policy = "emitir-nota")
     Nota emitir(@RequestHeader(HeaderTenantResolver.HEADER) String tenant) {
         return new Nota(tenant, "emitida");
     }

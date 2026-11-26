@@ -1,7 +1,7 @@
 package com.example.throttle.autoconfigure;
 
 import com.example.throttle.plan.TenantAssignmentSource;
-import com.example.throttle.plans.jdbc.JdbcTenantAssignmentSource;
+import com.example.throttle.plans.jdbc.JdbcThrottleCatalog;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 @AutoConfiguration(before = ThrottleAutoConfiguration.class,
         afterName = "org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration")
-@ConditionalOnClass({JdbcTemplate.class, JdbcTenantAssignmentSource.class})
+@ConditionalOnClass({JdbcTemplate.class, JdbcThrottleCatalog.class})
 @ConditionalOnBean(JdbcTemplate.class)
 @ConditionalOnProperty(prefix = "throttle", name = "tenant-source", havingValue = "jdbc")
 @EnableConfigurationProperties(ThrottleProperties.class)
@@ -40,9 +40,10 @@ public class ThrottleJdbcAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(TenantAssignmentSource.class)
-    public TenantAssignmentSource throttleJdbcTenantAssignmentSource(
+    public JdbcThrottleCatalog throttleJdbcCatalog(
             JdbcTemplate jdbcTemplate,
-            @org.springframework.beans.factory.annotation.Qualifier("throttleJdbcExecutor") ExecutorService executor) {
-        return new JdbcTenantAssignmentSource(jdbcTemplate, executor);
+            @org.springframework.beans.factory.annotation.Qualifier("throttleJdbcExecutor") ExecutorService executor,
+            ThrottleProperties props) {
+        return new JdbcThrottleCatalog(jdbcTemplate, executor, props.getDefaultPlan(), props.getPlanCacheTtl());
     }
 }

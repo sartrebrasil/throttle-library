@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,17 +22,18 @@ public final class CachingPlanProvider implements PlanProvider {
     private record Entry(CompletableFuture<ResolvedPlan> future, long loadedAtNanos) {
     }
 
-    private final PlanCatalog catalog;
+    private final PlanCatalogSource catalogs;
     private final TenantAssignmentSource source;
     private final String defaultPlan;
     private final long ttlNanos;
     private final ConcurrentHashMap<TenantId, Entry> cache = new ConcurrentHashMap<>();
 
     public CachingPlanProvider(PlanCatalog catalog, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
-        if (!catalog.isEmpty() && !catalog.contains(defaultPlan)) {
-            throw new IllegalStateException("Plano default '" + defaultPlan + "' não existe no catálogo " + catalog.names());
-        }
-        this.catalog = catalog;
+        this(new FixedPlanCatalogSource(catalog, defaultPlan), source, defaultPlan, ttl);
+    }
+
+    public CachingPlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
+        this.catalogs = catalogs;
         this.source = source;
         this.defaultPlan = defaultPlan;
         this.ttlNanos = ttl.toNanos();
@@ -58,7 +58,20 @@ public final class CachingPlanProvider implements PlanProvider {
 
     @Override
     public CompletionStage<ResolvedPlan> defaultPlan(String planName) {
-        return CompletableFuture.completedFuture(new ResolvedPlan(null, planName, plansOf(planName)));
+        String key = resolveKey(planName);
+        return CompletableFuture.completedFuture(new ResolvedPlan(null, key, plansOf(key)));
+    }
+
+    /** No JDBC a chave é {@code código@versão}; no YAML o código já é a chave. */
+    private String resolveKey(String planName) {
+        PlanCatalog catalog = catalogs.current();
+        if (catalog.contains(planName)) {
+            return planName;
+        }
+        if (planName.equals(defaultPlan)) {
+            return catalogs.defaultKey();
+        }
+        return planName;
     }
 
     /** Descarta o cache de um tenant (ex.: após troca de plano). */
@@ -66,15 +79,23 @@ public final class CachingPlanProvider implements PlanProvider {
         cache.remove(tenant);
     }
 
+    /** Descarta o cache de todos os tenants (ex.: o catálogo JDBC foi recarregado). */
+    public void invalidateAll() {
+        cache.clear();
+    }
+
     private CompletableFuture<ResolvedPlan> load(TenantId tenant) {
-        CompletionStage<Optional<TenantAssignment>> stage;
+        CompletionStage<TenantLookup> stage;
         try {
             stage = source.find(tenant);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
-        return stage.thenApply(opt -> build(tenant, opt.orElseGet(() -> new TenantAssignment(defaultPlan, Map.of()))))
-                .toCompletableFuture();
+        return stage.thenApply(lookup -> switch (lookup.status()) {
+            case SUSPENDED -> ResolvedPlan.suspended(tenant);
+            case UNKNOWN -> build(tenant, new TenantAssignment(catalogs.defaultKey(), Map.of()));
+            case ACTIVE -> build(tenant, lookup.assignment());
+        }).toCompletableFuture();
     }
 
     private ResolvedPlan build(TenantId tenant, TenantAssignment a) {
@@ -89,7 +110,8 @@ public final class CachingPlanProvider implements PlanProvider {
 
     /** Catálogo vazio significa "sem planos": só valem as anotações e os defaults globais. */
     private Map<String, Map<LimitId, LimitSpec>> plansOf(String planName) {
-        if (catalog.isEmpty() && planName.equals(defaultPlan)) {
+        PlanCatalog catalog = catalogs.current();
+        if (catalog.isEmpty() && (planName.equals(defaultPlan) || planName.equals(catalogs.defaultKey()))) {
             return Map.of();
         }
         return catalog.policiesOf(planName);
