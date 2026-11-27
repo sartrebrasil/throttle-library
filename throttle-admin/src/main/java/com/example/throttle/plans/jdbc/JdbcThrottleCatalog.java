@@ -31,7 +31,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Catálogo e contratação lidos do banco ({@code db/throttle/schema.sql}).
+ * Catálogo e contratação lidos do banco
+ * ({@code db/throttle/h2} ou {@code db/throttle/postgresql},
+ * migração {@code V202611270001__tenants_plans_and_limits.sql}).
  * JDBC é bloqueante: toda leitura por tenant roda no {@link Executor} informado.
  *
  * <p>A chave de um plano no {@link PlanCatalog} é {@code código@versão}, para duas versões do mesmo

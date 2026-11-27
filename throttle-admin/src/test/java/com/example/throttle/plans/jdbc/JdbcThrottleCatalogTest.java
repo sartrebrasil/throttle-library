@@ -29,7 +29,7 @@ class JdbcThrottleCatalogTest {
         ds.setDriverClassName("org.h2.Driver");
         ds.setUrl("jdbc:h2:mem:catalog-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
         ds.setUsername("sa");
-        new ResourceDatabasePopulator(new ClassPathResource("db/throttle/schema.sql")).execute(ds);
+        new ResourceDatabasePopulator(new ClassPathResource("db/throttle/h2/V202611270001__tenants_plans_and_limits.sql")).execute(ds);
         jdbc = new JdbcTemplate(ds);
         seed();
         catalog = new JdbcThrottleCatalog(jdbc, Runnable::run, "free", Duration.ofMinutes(5));

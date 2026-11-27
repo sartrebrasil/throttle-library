@@ -112,7 +112,7 @@ class ThrottleAdminSecurityTest {
             "spring.datasource.url=jdbc:h2:mem:admin-sec-${random.uuid};DB_CLOSE_DELAY=-1",
             "spring.datasource.username=sa",
             "spring.sql.init.mode=always",
-            "spring.sql.init.schema-locations=classpath:db/throttle/schema.sql"
+            "spring.sql.init.schema-locations=classpath:db/throttle/h2/V202611270001__tenants_plans_and_limits.sql"
     })
     class RoutesAuthorizationTest {
 

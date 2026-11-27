@@ -1,6 +1,8 @@
 -- Cadastro de tenants, planos versionados, limites, contratação e customização.
--- PostgreSQL. O H2 (demo e testes) usa schema.sql, com as mesmas regras de
--- versão ACTIVE única por código e contratação aberta única expressas por colunas geradas.
+-- H2 (demo e testes). Flyway: classpath:db/throttle/{vendor}.
+-- PostgreSQL usa db/throttle/postgresql/V202611270001__tenants_plans_and_limits.sql:
+-- os índices parciais (versão ACTIVE única por código e contratação aberta única)
+-- são expressos aqui com colunas geradas equivalentes.
 
 CREATE TABLE tenant (
     id          VARCHAR(100)             PRIMARY KEY,
@@ -23,10 +25,11 @@ CREATE TABLE plan (
     CONSTRAINT ck_plan_version CHECK (version >= 1),
     CONSTRAINT ck_plan_status CHECK (status IN ('ACTIVE', 'DEPRECATED')),
     CONSTRAINT ck_plan_self_extends CHECK (extends_plan_id IS NULL OR extends_plan_id <> id),
-    CONSTRAINT fk_plan_extends FOREIGN KEY (extends_plan_id) REFERENCES plan (id)
+    CONSTRAINT fk_plan_extends FOREIGN KEY (extends_plan_id) REFERENCES plan (id),
+    active_code      VARCHAR(60) GENERATED ALWAYS AS (CASE WHEN status = 'ACTIVE' THEN code ELSE NULL END),
+    CONSTRAINT uq_plan_active_code UNIQUE (active_code)
 );
 
-CREATE UNIQUE INDEX uq_plan_active_code ON plan (code) WHERE status = 'ACTIVE';
 CREATE INDEX idx_plan_extends ON plan (extends_plan_id);
 
 CREATE TABLE plan_limit (
@@ -58,10 +61,11 @@ CREATE TABLE tenant_plan (
     created_at  TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_tenant_plan_tenant FOREIGN KEY (tenant_id) REFERENCES tenant (id),
     CONSTRAINT fk_tenant_plan_plan FOREIGN KEY (plan_id) REFERENCES plan (id),
-    CONSTRAINT ck_tenant_plan_range CHECK (valid_to IS NULL OR valid_to > valid_from)
+    CONSTRAINT ck_tenant_plan_range CHECK (valid_to IS NULL OR valid_to > valid_from),
+    open_tenant VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN valid_to IS NULL THEN tenant_id ELSE NULL END),
+    CONSTRAINT uq_tenant_open_plan UNIQUE (open_tenant)
 );
 
-CREATE UNIQUE INDEX uq_tenant_open_plan ON tenant_plan (tenant_id) WHERE valid_to IS NULL;
 CREATE INDEX idx_tenant_plan_tenant_from ON tenant_plan (tenant_id, valid_from);
 CREATE INDEX idx_tenant_plan_plan ON tenant_plan (plan_id);
 

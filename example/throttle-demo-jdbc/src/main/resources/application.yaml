@@ -9,7 +9,7 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/throttle/schema.sql
+      schema-locations: classpath:db/throttle/h2/V202611270001__tenants_plans_and_limits.sql
       data-locations: classpath:data.sql
 
 # Serviço único: com throttle-admin + DataSource e sem throttle.http-plan.base-url,

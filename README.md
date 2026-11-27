@@ -11,7 +11,7 @@ Veja o documento de design (`docs/design-starter-throttling-planos.md`) para as 
 |---|---|
 | `throttle-core` | Modelos, `ThrottleEngine`, planos com herança, SPIs, stores (`InMemoryLimitStore`, `RedisLimitStore`, `Bucket4jLimitStore`) e `HttpPlanProvider`. Bibliotecas externas são opcionais. |
 | `throttle-spring-boot-starter` | Autoconfiguração (`throttle.*`), adaptadores Spring MVC (`ThrottleInterceptor`) e WebFlux (`ThrottleWebFilter`), e seleção automática da fonte de planos (`auto`, `http`, `jdbc`, `properties`). |
-| `throttle-admin` | Catálogo JDBC (`JdbcThrottleCatalog` + `schema.sql` / `schema-postgres.sql`) + API REST de cadastro (`/v1/throttle`) e entrega de planos resolvidos (`/internal/throttle`). Opcional (fora do starter). |
+| `throttle-admin` | Catálogo JDBC (`JdbcThrottleCatalog` + migrações Flyway `db/throttle/{vendor}/V202611270001__tenants_plans_and_limits.sql`) + API REST de cadastro (`/v1/throttle`) e entrega de planos resolvidos (`/internal/throttle`). Opcional (fora do starter). |
 | `example/throttle-demo-yaml` | API de exemplo: planos e tenants no `application.yaml`. |
 | `example/throttle-demo-jdbc` | API de exemplo em serviço único (`starter` + `throttle-admin` + H2, lendo direto via JDBC sem REST). |
 
@@ -114,7 +114,7 @@ throttle:
 
 Com `throttle.plan-source: auto` (padrão):
 1. Se `throttle.http-plan.base-url` estiver configurada → busca o plano resolvido via HTTP no `throttle-admin` com cache (`throttle.plan-cache-ttl`) e *stale-on-error* (`throttle.http-plan.stale-for`, padrão 2× TTL; timeouts `connect-timeout: 2s`, `read-timeout: 2s`, `request-timeout: 3s`). A autenticação fica nos interceptors/headers do `RestClient.Builder` da aplicação (clonado sem mutar o builder original).
-2. Senão, se `throttle-admin` e um `DataSource` estiverem presentes → lê direto via JDBC (`db/throttle/schema.sql` no H2; `db/throttle/schema-postgres.sql` no PostgreSQL), sem passar por HTTP.
+2. Senão, se `throttle-admin` e um `DataSource` estiverem presentes → lê direto via JDBC (`db/throttle/h2` no H2; `db/throttle/postgresql` no PostgreSQL, migração `V202611270001__tenants_plans_and_limits`), sem passar por HTTP.
 3. Senão → lê `throttle.plans` e `throttle.tenants` do YAML (`properties`).
 
 No catálogo JDBC, a chave do plano é `código@versão`; `throttle.default-plan` continua sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.

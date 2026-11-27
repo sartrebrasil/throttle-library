@@ -84,7 +84,7 @@ class ThrottlePlanSourceAutoConfigurationTest {
                         "spring.datasource.username=sa")
                 .run(ctx -> {
                     DataSource ds = ctx.getBean(DataSource.class);
-                    new ResourceDatabasePopulator(new ClassPathResource("db/throttle/schema.sql")).execute(ds);
+                    new ResourceDatabasePopulator(new ClassPathResource("db/throttle/h2/V202611270001__tenants_plans_and_limits.sql")).execute(ds);
                     ctx.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
                             "INSERT INTO plan (id, code, version, name) VALUES ('p1', 'free', 1, 'Free')");
                     ctx.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
