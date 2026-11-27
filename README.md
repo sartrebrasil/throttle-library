@@ -9,36 +9,43 @@ Veja o documento de design (`docs/design-starter-throttling-planos.md`) para as 
 
 | Módulo | Conteúdo |
 |---|---|
-| `throttle-core` | Modelos, `ThrottleEngine`, planos com herança, SPIs, `ThrottleService`, `UsageMeter`. Sem Spring. |
-| `throttle-store-memory` | `InMemoryLimitStore` (testes e instância única). |
-| `throttle-store-redis` | `RedisLimitStore`: Lettuce assíncrono + scripts Lua atômicos. Redis 6+. |
-| `throttle-store-bucket4j` | `Bucket4jLimitStore`: rate via Bucket4j (Lettuce, assíncrono); cota e concorrência delegadas ao store Redis. Opcional. |
-| `throttle-plans-jdbc` | Catálogo JDBC: tenant, plano versionado, limite, contratação e override. |
-| `throttle-web-servlet` | `ThrottleInterceptor` (Spring MVC). |
-| `throttle-web-reactive` | `ThrottleWebFilter` (WebFlux). |
-| `throttle-spring-boot-autoconfigure` | Autoconfiguração e `throttle.*`. |
-| `throttle-spring-boot-starter` | Core + autoconfigure + store em memória + os dois adaptadores web. |
+| `throttle-core` | Modelos, `ThrottleEngine`, planos com herança, SPIs, stores (`InMemoryLimitStore`, `RedisLimitStore`, `Bucket4jLimitStore`) e `HttpPlanProvider`. Bibliotecas externas são opcionais. |
+| `throttle-spring-boot-starter` | Autoconfiguração (`throttle.*`), adaptadores Spring MVC (`ThrottleInterceptor`) e WebFlux (`ThrottleWebFilter`), e seleção automática da fonte de planos (`auto`, `http`, `jdbc`, `properties`). |
+| `throttle-admin` | Catálogo JDBC (`JdbcThrottleCatalog` + `schema.sql` / `schema-postgres.sql`) + API REST de cadastro (`/v1/throttle`) e entrega de planos resolvidos (`/internal/throttle`). Opcional (fora do starter). |
 | `example/throttle-demo-yaml` | API de exemplo: planos e tenants no `application.yaml`. |
-| `example/throttle-demo-jdbc` | A mesma API: catálogo no YAML, plano e overrides do tenant no H2. |
+| `example/throttle-demo-jdbc` | API de exemplo em serviço único (`starter` + `throttle-admin` + H2, lendo direto via JDBC sem REST). |
 
-Redis e JDBC são módulos à parte: adicione `throttle-store-redis` e/ou `throttle-plans-jdbc` ao projeto
-quando for usá-los.
+## Perfis de uso
 
-## Uso
-
+**1. Microserviço de negócio (usa `@Throttled`, sem banco)**
 ```xml
 <dependency>
   <groupId>com.example.throttle</groupId>
   <artifactId>throttle-spring-boot-starter</artifactId>
   <version>0.1.0-SNAPSHOT</version>
 </dependency>
-<!-- produção com várias réplicas: -->
+<!-- produção com várias réplicas: basta adicionar lettuce-core -->
+<dependency>
+  <groupId>io.lettuce</groupId>
+  <artifactId>lettuce-core</artifactId>
+</dependency>
+```
+E aponte para o serviço `throttle-admin` (`throttle.http-plan.base-url: http://throttle-admin:8080`).
+
+**2. Serviço `throttle-admin` dedicado (ou serviço único com `@Throttled` + banco no mesmo processo)**
+```xml
 <dependency>
   <groupId>com.example.throttle</groupId>
-  <artifactId>throttle-store-redis</artifactId>
+  <artifactId>throttle-spring-boot-starter</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+</dependency>
+<dependency>
+  <groupId>com.example.throttle</groupId>
+  <artifactId>throttle-admin</artifactId>
   <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
+Sem `throttle.http-plan.base-url`, o modo padrão (`plan-source: auto`) detecta `throttle-admin` + `DataSource` e lê os planos direto via JDBC com cache em memória (sem chamada REST).
 
 ```java
 @RestController
@@ -62,10 +69,11 @@ class NotaController {
 
 ```yaml
 throttle:
+  plan-source: auto            # auto (padrão) | http | jdbc | properties
   store: redis                 # memory | redis
   redis:
     uri: redis://localhost:6379
-    rate-engine: lua           # lua (padrão) | bucket4j (exige o módulo throttle-store-bucket4j)
+    rate-engine: lua           # lua (padrão) | bucket4j (exige bucket4j_jdk17-lettuce)
   fail-mode: open              # open | closed (store indisponível)
   unresolved-tenant: deny      # deny | default-plan | skip
   default-plan: free
@@ -104,11 +112,12 @@ throttle:
           - { type: QUOTA, scope: TENANT, value: 200000/month, mode: ALLOW_AND_METER, ceiling-multiplier: 1.5 }
 ```
 
-Para ler o cadastro do banco: `throttle.tenant-source: jdbc`. H2 usa `db/throttle/schema.sql`;
-PostgreSQL usa `db/throttle/schema-postgres.sql` (índice parcial da contratação aberta).
-Nesse modo o YAML de `throttle.plans` e `throttle.tenants` não entra: planos, limites, contratação e
-overrides vêm das tabelas. A chave do plano no catálogo é `código@versão`; `throttle.default-plan` continua
-sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.
+Com `throttle.plan-source: auto` (padrão):
+1. Se `throttle.http-plan.base-url` estiver configurada → busca o plano resolvido via HTTP no `throttle-admin` com cache (`throttle.plan-cache-ttl`) e *stale-on-error* (`throttle.http-plan.stale-for`, padrão 2× TTL; timeouts `connect-timeout: 2s`, `read-timeout: 2s`, `request-timeout: 3s`). A autenticação fica nos interceptors/headers do `RestClient.Builder` da aplicação (clonado sem mutar o builder original).
+2. Senão, se `throttle-admin` e um `DataSource` estiverem presentes → lê direto via JDBC (`db/throttle/schema.sql` no H2; `db/throttle/schema-postgres.sql` no PostgreSQL), sem passar por HTTP.
+3. Senão → lê `throttle.plans` e `throttle.tenants` do YAML (`properties`).
+
+No catálogo JDBC, a chave do plano é `código@versão`; `throttle.default-plan` continua sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.
 
 Em endpoints MVC/WebFlux, `@Throttled` pode omitir `policy`: a chave será derivada como
 `MÉTODO /path/{}` (por exemplo, `POST /notas` ou `GET /notas/{}`). O path usa o padrão da rota,
@@ -118,8 +127,34 @@ exigindo a chave explicitamente.
 Em YAML, chaves derivadas precisam de colchetes para preservar espaços e caracteres da rota:
 `"[POST /notas]":` e `"[GET /notas/{}]":`.
 
-Os dois exemplos em `example/` sobem essa API (três endpoints). O tenant vem do header `X-Tenant-Id`.
-O de YAML guarda planos e tenants em `throttle.*`. O de JDBC usa H2 em memória (`data.sql`).
+Os dois exemplos em `example/` sobem essa API (três endpoints), lendo o tenant do header `X-Tenant-Id`:
+o de YAML guarda planos e tenants em `throttle.*`; o de JDBC junta `throttle-spring-boot-starter` + `throttle-admin` + H2, servindo também `/v1/throttle` e `/internal/throttle`.
+
+### Segurança do `throttle-admin`
+
+O `throttle-admin` **não autentica** por conta própria: a aplicação hospedeira continua dona do `SecurityFilterChain` (validação de JWT/Keycloak, handlers de 401/403 e `denyAll`), e o módulo fornece as roles (`ThrottleAdminRoles`), o mapeamento de rotas (`ThrottleAdminRoutes`) e uma trava na subida (`ThrottleAdminSecurityGuard`):
+
+| Authority | O que libera |
+|---|---|
+| `throttle:policy-read` | Apenas `GET /internal/throttle/**` (para os microserviços que resolvem planos remotamente; não abre nada da gestão) |
+| `throttle:read` | Leituras `GET` sob `/v1/throttle/**` |
+| `throttle:write` | Criação e alteração (`POST`, `PUT`, `DELETE`) sob `/v1/throttle/**` |
+
+```java
+@Bean
+SecurityFilterChain security(HttpSecurity http) throws Exception {
+    return http.authorizeHttpRequests(routes -> {
+        ThrottleAdminRoutes.apply(routes); // ou apply(routes, "/v1/throttle") antes do denyAll
+        routes.anyRequest().denyAll();
+    }).oauth2ResourceServer(...).build();
+}
+```
+
+Propriedades de controle:
+- `throttle.admin.enabled` (`true`): `false` desliga a API administrativa mesmo com o jar no classpath.
+- `throttle.admin.base-path` (`/v1/throttle`): prefixo das rotas de gestão (passe o mesmo valor a `ThrottleAdminRoutes.apply`).
+- `throttle.admin.tenants.write` (`true`): `false` omite `POST /tenants` e `PUT /tenants/{id}/status` quando outro serviço é dono do cadastro de tenants.
+- `throttle.admin.allow-unsecured` (`false`): sem um `SecurityFilterChain` no contexto, a aplicação **recusa subir**. Use `true` apenas em demo local ou quando um gateway/proxy externo já autentica à frente (emite `WARNING` no log).
 
 ### Precedência de valores
 
@@ -142,7 +177,7 @@ Declare um bean para substituir qualquer um: `PlanProvider`, `TenantAssignmentSo
 
 ## Rate com Bucket4j (opcional)
 
-Adicione `throttle-store-bucket4j` e configure `throttle.store: redis` + `throttle.redis.rate-engine: bucket4j`.
+Adicione `com.bucket4j:bucket4j_jdk17-lettuce` ao projeto e configure `throttle.store: redis` + `throttle.redis.rate-engine: bucket4j`.
 Só o rate passa pelo Bucket4j; cota e concorrência seguem nos scripts Lua do `RedisLimitStore`.
 
 - **Configuração na chave:** um balde distribuído do Bucket4j mantém a configuração de quando foi criado. Para
@@ -170,9 +205,7 @@ Renomear o pacote/`groupId` (`com.example.throttle`) é uma troca global de text
 
 ## Estado desta versão
 
-- `mvn verify` passa em Java 21 / Spring Boot 4.2: os nove módulos compilam.
-- Testes: limites, planos e IP no `throttle-core`; 11 cenários do motor no store em memória; 6 do
-  `Bucket4jLimitStore` com backend falso (sem Redis).
+- `mvn verify` passa em Java 21 / Spring Boot 4.2: os 3 módulos de biblioteca (`throttle-core`, `throttle-spring-boot-starter`, `throttle-admin`) e os 2 exemplos compilam e passam nos testes.
 - `LettuceBucket4jRateBackend` compila contra Bucket4j 8.20.0. É a única classe que toca a API dele; se a
   versão mudar, confira o builder (a sintaxe mudou na 8.11).
 - Sem testes de integração ainda (Redis com Testcontainers; contrato web servlet x reativo).

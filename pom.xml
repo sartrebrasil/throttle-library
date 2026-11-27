@@ -13,13 +13,7 @@
 
     <modules>
         <module>throttle-core</module>
-        <module>throttle-store-memory</module>
-        <module>throttle-store-redis</module>
-        <module>throttle-store-bucket4j</module>
-        <module>throttle-plans-jdbc</module>
-        <module>throttle-web-servlet</module>
-        <module>throttle-web-reactive</module>
-        <module>throttle-spring-boot-autoconfigure</module>
+        <module>throttle-admin</module>
         <module>throttle-spring-boot-starter</module>
         <module>example/throttle-demo-yaml</module>
         <module>example/throttle-demo-jdbc</module>
@@ -50,37 +44,7 @@
             </dependency>
             <dependency>
                 <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-store-memory</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-store-redis</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-store-bucket4j</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-plans-jdbc</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-web-servlet</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-web-reactive</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.throttle</groupId>
-                <artifactId>throttle-spring-boot-autoconfigure</artifactId>
+                <artifactId>throttle-admin</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

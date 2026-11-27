@@ -12,11 +12,12 @@ spring:
       schema-locations: classpath:db/throttle/schema.sql
       data-locations: classpath:data.sql
 
-# Com tenant-source=jdbc o catálogo e a contratação vêm do banco (data.sql).
-# throttle.plans e throttle.tenants são ignorados.
+# Serviço único: com throttle-admin + DataSource e sem throttle.http-plan.base-url,
+# plan-source=auto lê o catálogo direto via JDBC (sem chamada REST).
 throttle:
   store: memory
-  tenant-source: jdbc
   unresolved-tenant: deny
   default-plan: free
   quota-zone: America/Sao_Paulo
+  admin:
+    allow-unsecured: true      # apenas para demo local sem Spring Security

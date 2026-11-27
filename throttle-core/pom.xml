@@ -10,11 +10,34 @@
     </parent>
     <artifactId>throttle-core</artifactId>
     <name>throttle-core</name>
-    <description>Modelos, motor de avaliação, planos e SPIs (sem Spring)</description>
+    <description>Motor de avaliação, planos, SPIs, stores (memória, Redis, Bucket4j) e cliente HTTP de planos</description>
     <dependencies>
+        <!-- Dependências opcionais: só são carregadas se a aplicação usar o respectivo adaptador. -->
         <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j_jdk17-lettuce</artifactId>
+            <version>${bucket4j.version}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jackson</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

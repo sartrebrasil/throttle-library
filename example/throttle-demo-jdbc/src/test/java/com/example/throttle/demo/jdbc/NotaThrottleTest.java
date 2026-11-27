@@ -35,6 +35,24 @@ class NotaThrottleTest {
     }
 
     @Test
+    void resolvedPlanIsServedToAnotherService() throws Exception {
+        mvc.perform(get("/internal/throttle/tenants/acme"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.plan").value("free@1"))
+                .andExpect(jsonPath("$.policies['POST /notas'][?(@.type == 'QUOTA')].value").value("2/month"));
+        mvc.perform(get("/internal/throttle/plans/default").param("name", "free"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.plan").value("free@1"));
+    }
+
+    @Test
+    void adminEndpointsLoadWithTheDependency() throws Exception {
+        mvc.perform(get("/v1/throttle/tenants"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == 'acme')].name").value("Acme"));
+    }
+
+    @Test
     void missingTenantIsForbidden() throws Exception {
         mvc.perform(post("/notas"))
                 .andExpect(status().isForbidden())

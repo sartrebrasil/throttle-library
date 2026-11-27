@@ -36,11 +36,16 @@ public record LimitSpec(LimitType type, Scope scope, long amount, Unit unit, Lon
                 }
             }
         }
-        if (burst != null && burst < 1) {
-            throw new IllegalArgumentException("burst deve ser >= 1");
+        if (burst != null) {
+            if (type != LimitType.RATE) {
+                throw new IllegalArgumentException("burst só é permitido para limites RATE");
+            }
+            if (burst < 1) {
+                throw new IllegalArgumentException("burst deve ser >= 1");
+            }
         }
-        if (ceilingMultiplier != null && ceilingMultiplier < 1.0) {
-            throw new IllegalArgumentException("ceilingMultiplier deve ser >= 1.0");
+        if (ceilingMultiplier != null && (!Double.isFinite(ceilingMultiplier) || ceilingMultiplier < 1.0)) {
+            throw new IllegalArgumentException("ceilingMultiplier deve ser finito e >= 1.0");
         }
         if (ceilingAbsolute != null && ceilingAbsolute < 1) {
             throw new IllegalArgumentException("ceiling deve ser >= 1");

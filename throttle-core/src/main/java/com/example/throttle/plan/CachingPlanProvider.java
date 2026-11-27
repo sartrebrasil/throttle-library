@@ -64,22 +64,23 @@ public final class CachingPlanProvider implements PlanProvider {
 
     /** No JDBC a chave é {@code código@versão}; no YAML o código já é a chave. */
     private String resolveKey(String planName) {
-        PlanCatalog catalog = catalogs.current();
-        if (catalog.contains(planName)) {
-            return planName;
-        }
         if (planName.equals(defaultPlan)) {
-            return catalogs.defaultKey();
+            PlanCatalog catalog = catalogs.current();
+            if (!catalog.contains(planName)) {
+                return catalogs.defaultKey();
+            }
         }
-        return planName;
+        return catalogs.resolveKey(planName);
     }
 
     /** Descarta o cache de um tenant (ex.: após troca de plano). */
+    @Override
     public void invalidate(TenantId tenant) {
         cache.remove(tenant);
     }
 
     /** Descarta o cache de todos os tenants (ex.: o catálogo JDBC foi recarregado). */
+    @Override
     public void invalidateAll() {
         cache.clear();
     }

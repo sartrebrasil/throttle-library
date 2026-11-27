@@ -35,17 +35,11 @@ Biblioteca Java (Maven) com starter Spring Boot autoconfigurável que aplica **r
 
 | Módulo | Responsabilidade | Depende de |
 |---|---|---|
-| `throttle-core` | Modelos, resolução de limites, avaliação, SPIs. Sem Spring. API assíncrona (`CompletionStage`) com wrapper síncrono. | — |
-| `throttle-store-memory` | `LimitStore` em memória (testes e instância única). | core |
-| `throttle-store-redis` | `LimitStore` com Lettuce assíncrono e scripts Lua atômicos (token bucket próprio, cota e concorrência). | core |
-| `throttle-store-bucket4j` | `LimitStore` alternativo (opcional): rate via Bucket4j + Lettuce; cota e concorrência delegadas ao `throttle-store-redis`. | core |
-| `throttle-plans-jdbc` | Catálogo JDBC de tenants, planos, limites, contratação e overrides; o cache fica no `CachingPlanProvider` do core. | core |
-| `throttle-web-servlet` | `HandlerInterceptor` para MVC. | core, spring-webmvc |
-| `throttle-web-reactive` | `WebFilter` para WebFlux. | core, spring-webflux |
-| `throttle-spring-boot-autoconfigure` | Autoconfiguração e `@ConfigurationProperties`. | todos (opcionais) |
-| `throttle-spring-boot-starter` | Apenas dependências. | autoconfigure |
+| `throttle-core` | Modelos, resolução de limites, avaliação (`CompletionStage` + wrapper síncrono), SPIs, stores (`InMemoryLimitStore`, `RedisLimitStore`, `Bucket4jLimitStore`) e `HttpPlanProvider`. | opcionais: `lettuce-core`, `bucket4j_jdk17-lettuce`, `spring-web` |
+| `throttle-spring-boot-starter` | Autoconfiguração (`throttle.*`), adaptadores MVC (`HandlerInterceptor`) e WebFlux (`WebFilter`), e seleção da fonte de planos (`auto`, `http`, `jdbc`, `properties`). | `throttle-core`, `spring-boot-starter` (+ opcionais) |
+| `throttle-admin` | Catálogo JDBC (`JdbcThrottleCatalog` + schemas) + API REST de cadastro (`/v1/throttle`) e entrega de planos resolvidos (`/internal/throttle`). | `throttle-core`, `spring-boot-starter-webmvc`, `spring-boot-starter-jdbc` |
 
-Regras: dependências web e de store são `optional` no autoconfigure; cada bean usa `@ConditionalOnMissingBean` para o projeto poder substituí-lo; os adaptadores usam `@ConditionalOnWebApplication(type = SERVLET | REACTIVE)`.
+Regras: dependências web, Redis/Bucket4j e `throttle-admin` são `optional` no starter; cada bean usa `@ConditionalOnMissingBean` para o projeto poder substituí-lo; os adaptadores usam `@ConditionalOnWebApplication(type = SERVLET | REACTIVE)`.
 
 ## 4. Modelo de limites
 

@@ -11,7 +11,7 @@
     </parent>
     <artifactId>throttle-demo-jdbc</artifactId>
     <name>throttle-demo-jdbc</name>
-    <description>API de exemplo com plano e overrides do tenant no H2</description>
+    <description>API de exemplo em serviço único: starter + throttle-admin + H2</description>
     <dependencies>
         <dependency>
             <groupId>com.example.throttle</groupId>
@@ -19,15 +19,7 @@
         </dependency>
         <dependency>
             <groupId>com.example.throttle</groupId>
-            <artifactId>throttle-plans-jdbc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <artifactId>throttle-admin</artifactId>
         </dependency>
         <dependency>
             <groupId>com.h2database</groupId>

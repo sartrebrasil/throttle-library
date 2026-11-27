@@ -29,6 +29,9 @@ class LimitSpecTest {
         assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.QUOTA, Scope.TENANT, "100/day", Mode.BLOCK));
         assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.CONCURRENCY, Scope.TENANT, "0", Mode.BLOCK));
         assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.RATE, Scope.TENANT, "abc/s", Mode.BLOCK));
+        assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.QUOTA, Scope.TENANT, "10/month", Mode.BLOCK, 5L, null, null));
+        assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.RATE, Scope.TENANT, "10/s", Mode.ALLOW_AND_METER, null, Double.NaN, null));
+        assertThrows(IllegalArgumentException.class, () -> LimitSpec.of(LimitType.RATE, Scope.TENANT, "10/s", Mode.ALLOW_AND_METER, null, Double.POSITIVE_INFINITY, null));
     }
 
     @Test

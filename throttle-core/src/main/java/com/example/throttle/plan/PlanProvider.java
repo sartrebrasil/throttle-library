@@ -11,4 +11,12 @@ public interface PlanProvider {
 
     /** Plano por nome, sem tenant (usado quando o tenant não foi resolvido e a política é default-plan). */
     CompletionStage<ResolvedPlan> defaultPlan(String planName);
+
+    /** Descarta o cache local de um tenant, quando houver cache. */
+    default void invalidate(TenantId tenant) {
+    }
+
+    /** Descarta todo o cache local de planos, quando houver cache. */
+    default void invalidateAll() {
+    }
 }

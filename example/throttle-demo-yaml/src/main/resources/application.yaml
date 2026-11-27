@@ -3,7 +3,7 @@ server:
 
 throttle:
   store: memory
-  tenant-source: properties
+  plan-source: properties
   unresolved-tenant: deny
   default-plan: free
   quota-zone: America/Sao_Paulo
