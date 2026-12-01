@@ -29,4 +29,20 @@ class MicrometerThrottleMetricsTest {
         assertThat(registry.get("throttle.concurrency.active").tag("policy", "emitir-nota")
                 .tag("scope", "TENANT").gauge().value()).isEqualTo(1.0);
     }
+
+    @Test
+    void cacheDePlanosContaHitMissStaleEExpoeOTamanho() {
+        int[] size = {3};
+        metrics.planCacheSize("catalog", () -> size[0]);
+        metrics.planCache("catalog", "hit");
+        metrics.planCache("catalog", "hit");
+        metrics.planCache("catalog", "miss");
+
+        assertThat(registry.get("throttle.plan.cache").tag("cache", "catalog").tag("result", "hit").counter().count())
+                .isEqualTo(2.0);
+        assertThat(registry.get("throttle.plan.cache").tag("result", "miss").counter().count()).isEqualTo(1.0);
+        assertThat(registry.get("throttle.plan.cache.size").tag("cache", "catalog").gauge().value()).isEqualTo(3.0);
+        size[0] = 5;
+        assertThat(registry.get("throttle.plan.cache.size").gauge().value()).isEqualTo(5.0);
+    }
 }

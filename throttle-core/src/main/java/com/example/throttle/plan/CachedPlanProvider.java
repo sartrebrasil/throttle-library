@@ -1,6 +1,7 @@
 package com.example.throttle.plan;
 
 import com.example.throttle.model.TenantId;
+import com.example.throttle.spi.ThrottleMetrics;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -24,6 +25,7 @@ public final class CachedPlanProvider implements PlanProvider {
     private final long ttlNanos;
     private final long staleNanos;
     private final int maxEntries;
+    private final ThrottleMetrics metrics;
     private final LongSupplier nanoTime;
     private final AtomicLong tickets = new AtomicLong();
     private final ConcurrentHashMap<String, Entry> cache = new ConcurrentHashMap<>();
@@ -42,7 +44,20 @@ public final class CachedPlanProvider implements PlanProvider {
         this(delegate, ttl, staleFor, PlanCacheLimit.DEFAULT_MAX_ENTRIES, nanoTime);
     }
 
+    /** @param metrics recebe {@code planCache(http, hit|miss|stale)} e o tamanho do cache */
+    public CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, int maxEntries,
+                              ThrottleMetrics metrics) {
+        this(delegate, ttl, staleFor, maxEntries, metrics, System::nanoTime);
+    }
+
     CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, int maxEntries, LongSupplier nanoTime) {
+        this(delegate, ttl, staleFor, maxEntries, ThrottleMetrics.NOOP, nanoTime);
+    }
+
+    CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, int maxEntries,
+                       ThrottleMetrics metrics, LongSupplier nanoTime) {
+        this.metrics = metrics;
+        metrics.planCacheSize("http", cache::size);
         this.maxEntries = PlanCacheLimit.require(maxEntries);
         this.delegate = delegate;
         this.ttlNanos = ttl.toNanos();
@@ -76,19 +91,23 @@ public final class CachedPlanProvider implements PlanProvider {
     private CompletionStage<ResolvedPlan> load(String key, Supplier<CompletionStage<ResolvedPlan>> fetch) {
         Entry current = cache.get(key);
         if (current != null && fresh(nanoTime.getAsLong(), current)) {
+            metrics.planCache("http", "hit");
             return CompletableFuture.completedFuture(current.plan);
         }
         CompletableFuture<ResolvedPlan> flight = new CompletableFuture<>();
         CompletableFuture<ResolvedPlan> existing = inflight.putIfAbsent(key, flight);
         if (existing != null) {
+            metrics.planCache("http", "hit"); // pega carona numa consulta em andamento: não é nova ida ao backend
             return existing;
         }
         current = cache.get(key);
         if (current != null && fresh(nanoTime.getAsLong(), current)) {
             inflight.remove(key, flight);
             flight.complete(current.plan);
+            metrics.planCache("http", "hit");
             return flight;
         }
+        metrics.planCache("http", "miss");
         long ticket = tickets.incrementAndGet();
         try {
             CompletionStage<ResolvedPlan> stage = fetch.get();
@@ -113,6 +132,7 @@ public final class CachedPlanProvider implements PlanProvider {
             Entry last = cache.get(key);
             long now = nanoTime.getAsLong();
             if (last != null && now - last.loadedAtNanos < staleNanos) {
+                metrics.planCache("http", "stale");
                 flight.complete(last.plan);
             } else {
                 flight.completeExceptionally(unwrap(error));

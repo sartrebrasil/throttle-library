@@ -218,8 +218,10 @@ Só o rate passa pelo Bucket4j; cota e concorrência seguem nos scripts Lua do `
 ## Observabilidade
 
 Com Micrometer: `throttle.decisions`, `throttle.quota.excess`, `throttle.store.errors`, `throttle.ceiling.usage_ratio`,
-`throttle.store.latency{operation=rate|quota|concurrency}` (timer) e `throttle.concurrency.active{policy,scope}`
-(gauge, **por instância**). Nunca há tag de tenant. Com o store fora, o log de erro sai no máximo uma vez a cada 30 s,
+`throttle.store.latency{operation=rate|quota|concurrency}` (timer), `throttle.concurrency.active{policy,scope}`
+(gauge, **por instância**), `throttle.plan.cache{cache=catalog|http,result=hit|miss|stale}` e `throttle.plan.cache.size{cache}`.
+`miss` é uma ida ao backend de planos (JDBC/YAML ou HTTP); `stale` é o backend falhando e valendo a resposta antiga; quem pega
+carona numa consulta em andamento conta `hit`. O cache interno de entrega do `throttle-admin` não reporta. Nunca há tag de tenant. Com o store fora, o log de erro sai no máximo uma vez a cada 30 s,
 com a contagem das falhas omitidas (a métrica conta todas).
 
 ## Respostas HTTP

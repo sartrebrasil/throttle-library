@@ -1,5 +1,6 @@
 package com.example.throttle.admin.autoconfigure;
 
+import com.example.throttle.spi.ThrottleMetrics;
 import com.example.throttle.admin.audit.AuditLog;
 import com.example.throttle.admin.audit.JdbcAuditLog;
 import java.util.function.Supplier;
@@ -109,8 +110,11 @@ public class ThrottleAdminAutoConfiguration {
     public PlanProvider throttleAdminPlanProvider(
             JdbcThrottleCatalog catalog,
             @Value("${throttle.default-plan:free}") String defaultPlan,
-            @Value("${throttle.plan-cache-ttl:60s}") String ttl) {
-        return new CachingPlanProvider(catalog, catalog, defaultPlan, DurationStyle.detectAndParse(ttl));
+            @Value("${throttle.plan-cache-ttl:60s}") String ttl,
+            @Value("${throttle.plan-cache-max-entries:100000}") int maxEntries,
+            ObjectProvider<ThrottleMetrics> metrics) {
+        return new CachingPlanProvider(catalog, catalog, defaultPlan, DurationStyle.detectAndParse(ttl),
+                maxEntries, metrics.getIfAvailable(() -> ThrottleMetrics.NOOP));
     }
 
     @Bean

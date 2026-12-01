@@ -27,6 +27,14 @@ public interface ThrottleMetrics {
     default void concurrencyActive(String policy, Scope scope, int delta) {
     }
 
+    /** Uma consulta ao cache de planos: {@code hit}, {@code miss} (foi ao backend) ou {@code stale} (backend falhou, valeu a resposta antiga). */
+    default void planCache(String cache, String result) {
+    }
+
+    /** Registra o tamanho do cache de planos, lido quando a métrica é coletada. */
+    default void planCacheSize(String cache, java.util.function.IntSupplier size) {
+    }
+
     /** Proporção usada do teto de segurança (0 a 1+). */
     default void ceilingRatio(String policy, LimitType type, Scope scope, double ratio) {
     }

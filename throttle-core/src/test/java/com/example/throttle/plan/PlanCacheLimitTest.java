@@ -79,4 +79,48 @@ class PlanCacheLimitTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new CachedPlanProvider(counting(), Duration.ofMinutes(1), Duration.ofMinutes(2), 0));
     }
+
+    @Test
+    void providersReportamHitMissEStale() {
+        java.util.List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.example.throttle.spi.ThrottleMetrics metrics = new com.example.throttle.spi.ThrottleMetrics() {
+            @Override
+            public void planCache(String cache, String result) {
+                seen.add(cache + ":" + result);
+            }
+        };
+        long[] now = {0};
+        boolean[] fail = {false};
+        PlanProvider flaky = new PlanProvider() {
+            @Override
+            public CompletionStage<ResolvedPlan> resolve(TenantId tenant) {
+                return fail[0] ? CompletableFuture.failedFuture(new IllegalStateException("fora"))
+                        : CompletableFuture.completedFuture(new ResolvedPlan(tenant, "free@1", Map.of()));
+            }
+
+            @Override
+            public CompletionStage<ResolvedPlan> defaultPlan(String planName) {
+                return CompletableFuture.completedFuture(new ResolvedPlan(null, planName, Map.of()));
+            }
+        };
+        var cache = new CachedPlanProvider(flaky, Duration.ofSeconds(10), Duration.ofSeconds(60), 10, metrics,
+                () -> now[0]);
+        var tenant = new TenantId("a");
+
+        cache.resolve(tenant).toCompletableFuture().join();               // miss
+        cache.resolve(tenant).toCompletableFuture().join();               // hit
+        now[0] = Duration.ofSeconds(11).toNanos();
+        fail[0] = true;
+        cache.resolve(tenant).toCompletableFuture().join();               // miss, backend falha, vale a antiga: stale
+
+        assertEquals(List.of("http:miss", "http:hit", "http:miss", "http:stale"), seen);
+
+        seen.clear();
+        TenantAssignmentSource source = t -> CompletableFuture.completedFuture(TenantLookup.unknown());
+        var catalog = new FixedPlanCatalogSource(new PlanCatalog(List.of()), "free");
+        var caching = new CachingPlanProvider(catalog, source, "free", Duration.ofMinutes(1), 10, metrics);
+        caching.resolve(tenant).toCompletableFuture().join();
+        caching.resolve(tenant).toCompletableFuture().join();
+        assertEquals(List.of("catalog:miss", "catalog:hit"), seen);
+    }
 }

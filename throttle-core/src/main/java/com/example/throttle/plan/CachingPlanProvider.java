@@ -3,6 +3,7 @@ package com.example.throttle.plan;
 import com.example.throttle.model.LimitId;
 import com.example.throttle.model.LimitSpec;
 import com.example.throttle.model.TenantId;
+import com.example.throttle.spi.ThrottleMetrics;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ public final class CachingPlanProvider implements PlanProvider {
     private final String defaultPlan;
     private final long ttlNanos;
     private final int maxEntries;
+    private final ThrottleMetrics metrics;
     private final ConcurrentHashMap<TenantId, Entry> cache = new ConcurrentHashMap<>();
 
     public CachingPlanProvider(PlanCatalog catalog, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
@@ -43,6 +45,14 @@ public final class CachingPlanProvider implements PlanProvider {
      */
     public CachingPlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source, String defaultPlan,
                                Duration ttl, int maxEntries) {
+        this(catalogs, source, defaultPlan, ttl, maxEntries, ThrottleMetrics.NOOP);
+    }
+
+    /** @param metrics recebe {@code planCache(catalog, hit|miss)} e o tamanho do cache */
+    public CachingPlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source, String defaultPlan,
+                               Duration ttl, int maxEntries, ThrottleMetrics metrics) {
+        this.metrics = metrics;
+        metrics.planCacheSize("catalog", cache::size);
         this.maxEntries = PlanCacheLimit.require(maxEntries);
         this.catalogs = catalogs;
         this.source = source;
@@ -55,8 +65,10 @@ public final class CachingPlanProvider implements PlanProvider {
         long now = System.nanoTime();
         Entry cached = cache.get(tenant);
         if (cached != null && now - cached.loadedAtNanos() < ttlNanos) {
+            metrics.planCache("catalog", "hit");
             return cached.future();
         }
+        metrics.planCache("catalog", "miss");
         Entry fresh = new Entry(load(tenant), now);
         cache.put(tenant, fresh);
         if (cache.size() > maxEntries) {

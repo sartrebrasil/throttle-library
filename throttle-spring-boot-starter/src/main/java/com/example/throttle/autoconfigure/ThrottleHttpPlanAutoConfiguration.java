@@ -1,5 +1,6 @@
 package com.example.throttle.autoconfigure;
 
+import com.example.throttle.spi.ThrottleMetrics;
 import com.example.throttle.plan.CachedPlanProvider;
 import com.example.throttle.plan.PlanProvider;
 import com.example.throttle.plans.http.HttpPlanProvider;
@@ -44,7 +45,8 @@ public class ThrottleHttpPlanAutoConfiguration {
     public PlanProvider throttleHttpPlanProvider(
             ObjectProvider<RestClient.Builder> builders,
             ThrottleProperties props,
-            @Qualifier("throttleHttpExecutor") ExecutorService throttleHttpExecutor) {
+            @Qualifier("throttleHttpExecutor") ExecutorService throttleHttpExecutor,
+            ObjectProvider<ThrottleMetrics> metrics) {
         ThrottleProperties.HttpPlan http = props.getHttpPlan();
         if (http.getBaseUrl() == null || http.getBaseUrl().isBlank()) {
             throw new IllegalStateException("throttle.http-plan.base-url é obrigatório quando plan-source=http");
@@ -54,7 +56,7 @@ public class ThrottleHttpPlanAutoConfiguration {
         Duration ttl = props.getPlanCacheTtl();
         Duration stale = http.getStaleFor() == null ? ttl.multipliedBy(2) : http.getStaleFor();
         return new CachedPlanProvider(new HttpPlanProvider(client, throttleHttpExecutor, http.getRequestTimeout()),
-                ttl, stale, props.getPlanCacheMaxEntries());
+                ttl, stale, props.getPlanCacheMaxEntries(), metrics.getIfAvailable(() -> ThrottleMetrics.NOOP));
     }
 
     /**

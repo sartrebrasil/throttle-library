@@ -59,7 +59,7 @@ public class ThrottleAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(PlanProvider.class)
     public PlanProvider throttlePlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source,
-                                             ThrottleProperties props) {
+                                             ThrottleProperties props, ThrottleMetrics metrics) {
         if (props.getPlanSource() == ThrottleProperties.PlanSource.HTTP) {
             throw new IllegalStateException(
                     "throttle.plan-source=http exige spring-boot-restclient/spring-web no classpath e throttle.http-plan.base-url");
@@ -70,7 +70,7 @@ public class ThrottleAutoConfiguration {
                     "throttle.plan-source=jdbc exige a dependência throttle-admin e um DataSource/JdbcTemplate configurados");
         }
         return new CachingPlanProvider(catalogs, source, props.getDefaultPlan(), props.getPlanCacheTtl(),
-                props.getPlanCacheMaxEntries());
+                props.getPlanCacheMaxEntries(), metrics);
     }
 
     @Bean
