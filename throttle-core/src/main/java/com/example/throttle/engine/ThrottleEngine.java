@@ -9,6 +9,7 @@ import com.example.throttle.model.Mode;
 import com.example.throttle.model.Outcome;
 import com.example.throttle.model.Permit;
 import com.example.throttle.model.RateParams;
+import com.example.throttle.model.Scope;
 import com.example.throttle.model.TenantId;
 import com.example.throttle.model.ThrottleRequest;
 import com.example.throttle.model.ThrottleSubject;
@@ -182,12 +183,13 @@ public final class ThrottleEngine {
     private CompletionStage<Rejection> apply(Run run, LimitSpec spec) {
         String key = settings.keyPrefix() + ":" + spec.type().name().toLowerCase() + ":" + run.policy
                 + ":" + spec.scope() + ":" + run.subject.idFor(spec.scope());
+        long started = System.nanoTime();
         try {
-            return switch (spec.type()) {
+            return (switch (spec.type()) {
                 case CONCURRENCY -> concurrency(run, spec, key);
                 case RATE -> rate(run, spec, key);
                 case QUOTA -> quota(run, spec, key);
-            };
+            }).whenComplete((r, ex) -> metrics.storeLatency(spec.type().name().toLowerCase(), System.nanoTime() - started));
         } catch (RuntimeException e) {
             return CompletableFuture.completedFuture(storeFailure(run, e));
         }
@@ -200,6 +202,8 @@ public final class ThrottleEngine {
         return guard(run, stage, ar -> {
             if (ar.permit() != null) {
                 run.permits.add(ar.permit());
+                run.permitScopes.add(spec.scope());
+                metrics.concurrencyActive(run.policy, spec.scope(), 1);
             }
             LimitResult r = ar.result();
             run.observe(spec, r, resetSeconds(spec));
@@ -285,16 +289,14 @@ public final class ThrottleEngine {
 
     private Decision rejectedDecision(Run run, Rejection rejection) {
         // Desfaz o que a avaliação parcial já tinha consumido e descarta eventos pendentes.
-        run.permits.forEach(p -> safe(() -> store.release(p)));
+        releasePermits(run);
         run.quotas.forEach(q -> safe(() -> store.compensateQuota(q.key(), q.units())));
         return Decision.rejected(rejection);
     }
 
     private CompletionStage<Void> complete(Run run, boolean failed) {
         List<CompletableFuture<Void>> pending = new ArrayList<>();
-        for (Permit p : run.permits) {
-            pending.add(safe(() -> store.release(p)));
-        }
+        pending.addAll(releasePermits(run));
         if (failed && settings.compensateOnError()) {
             for (QuotaConsumption q : run.quotas) {
                 pending.add(safe(() -> store.compensateQuota(q.key(), q.units())));
@@ -304,6 +306,16 @@ public final class ThrottleEngine {
             }
         }
         return CompletableFuture.allOf(pending.toArray(new CompletableFuture[0]));
+    }
+
+    private List<CompletableFuture<Void>> releasePermits(Run run) {
+        List<CompletableFuture<Void>> released = new ArrayList<>();
+        for (int i = 0; i < run.permits.size(); i++) {
+            Permit p = run.permits.get(i);
+            released.add(safe(() -> store.release(p)));
+            metrics.concurrencyActive(run.policy, run.permitScopes.get(i), -1);
+        }
+        return released;
     }
 
     private void recordEvent(UsageEvent event) {
@@ -412,6 +424,7 @@ public final class ThrottleEngine {
         final String correlationId;
         final long cost;
         final List<Permit> permits = new ArrayList<>();
+        final List<Scope> permitScopes = new ArrayList<>();
         final List<QuotaConsumption> quotas = new ArrayList<>();
         final List<UsageEvent> pending = new ArrayList<>();
         boolean overage;

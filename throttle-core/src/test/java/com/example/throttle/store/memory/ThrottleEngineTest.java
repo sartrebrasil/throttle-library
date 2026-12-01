@@ -230,6 +230,46 @@ class ThrottleEngineTest {
     }
 
     @Test
+    void metricasDeLatenciaDoStoreEVagasAtivasVoltamAZeroAoLiberar() {
+        List<String> latencias = new CopyOnWriteArrayList<>();
+        AtomicInteger ativas = new AtomicInteger();
+        ThrottleMetrics metrics = new ThrottleMetrics() {
+            @Override
+            public void storeLatency(String operation, long nanos) {
+                latencias.add(operation);
+            }
+
+            @Override
+            public void concurrencyActive(String policy, Scope scope, int delta) {
+                ativas.addAndGet(delta);
+            }
+        };
+        ThrottleSettings s = settings(false, ThrottleSettings.FailMode.OPEN);
+        ThrottleEngine e = new ThrottleEngine(
+                engineProviderForMetrics(), new InMemoryLimitStore(clock),
+                new ClaimTenantResolver("tenant_id"), new ClaimUserResolver("sub"), r -> r.remoteAddress(),
+                event -> CompletableFuture.completedFuture(null), metrics, s, clock);
+
+        Decision d = eval(e, POLICY, List.of(), req("t1", null, "1.1.1.1"));
+        assertTrue(d.isAllowed());
+        assertEquals(1, ativas.get());
+        assertTrue(latencias.containsAll(List.of("concurrency", "rate", "quota")), latencias.toString());
+
+        d.complete(false);
+        assertEquals(0, ativas.get());
+    }
+
+    private com.example.throttle.plan.PlanProvider engineProviderForMetrics() {
+        PlanCatalog catalog = new PlanCatalog(List.of(
+                new PlanDefinition("free", null, false, Map.of(POLICY, List.of(
+                        spec(LimitType.RATE, Scope.TENANT, "5/s", Mode.BLOCK),
+                        spec(LimitType.QUOTA, Scope.TENANT, "30/month", Mode.BLOCK),
+                        spec(LimitType.CONCURRENCY, Scope.TENANT, "2", Mode.BLOCK))))));
+        return new CachingPlanProvider(catalog,
+                tenant -> CompletableFuture.completedFuture(TenantLookup.unknown()), "free", Duration.ofSeconds(60));
+    }
+
+    @Test
     void custoForaDoIntervaloEhRecusado() {
         ThrottleEngine e = engine();
         var subject = new com.example.throttle.model.ThrottleSubject(

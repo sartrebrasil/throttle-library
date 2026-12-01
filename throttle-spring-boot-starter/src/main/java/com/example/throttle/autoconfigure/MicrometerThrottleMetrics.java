@@ -5,15 +5,23 @@ import com.example.throttle.model.Outcome;
 import com.example.throttle.model.Scope;
 import com.example.throttle.spi.ThrottleMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Métricas Micrometer:
  * {@code throttle.decisions{policy,limitType,scope,outcome}}, {@code throttle.quota.excess{policy,scope}},
- * {@code throttle.store.errors{operation}} e {@code throttle.ceiling.usage_ratio{policy,limitType,scope}}.
+ * {@code throttle.store.errors{operation}}, {@code throttle.ceiling.usage_ratio{policy,limitType,scope}},
+ * {@code throttle.store.latency{operation}} (timer) e {@code throttle.concurrency.active{policy,scope}} (gauge, por instância).
+ * Nunca há tag de tenant: o id é ilimitado e derrubaria o backend de métricas.
  */
 final class MicrometerThrottleMetrics implements ThrottleMetrics {
 
     private final MeterRegistry registry;
+    private final ConcurrentHashMap<String, AtomicInteger> active = new ConcurrentHashMap<>();
 
     MicrometerThrottleMetrics(MeterRegistry registry) {
         this.registry = registry;
@@ -33,6 +41,18 @@ final class MicrometerThrottleMetrics implements ThrottleMetrics {
     @Override
     public void storeError(String operation) {
         registry.counter("throttle.store.errors", "operation", operation).increment();
+    }
+
+    @Override
+    public void storeLatency(String operation, long nanos) {
+        registry.timer("throttle.store.latency", "operation", operation).record(nanos, TimeUnit.NANOSECONDS);
+    }
+
+    @Override
+    public void concurrencyActive(String policy, Scope scope, int delta) {
+        AtomicInteger gauge = active.computeIfAbsent(policy + "|" + scope, k -> registry.gauge(
+                "throttle.concurrency.active", Tags.of("policy", policy, "scope", scope.name()), new AtomicInteger()));
+        gauge.addAndGet(delta);
     }
 
     @Override
