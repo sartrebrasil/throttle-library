@@ -26,6 +26,11 @@ public final class ThrottleService {
         return engine.evaluate(policy, List.of(defaults), subject, null);
     }
 
+    /** Como {@code check}, mas a cota consome {@code cost} unidades (ex.: itens de um lote), de 1 a {@link ThrottleEngine#MAX_COST}. */
+    public CompletionStage<Decision> check(String policy, ThrottleSubject subject, long cost, LimitSpec... defaults) {
+        return engine.evaluate(policy, List.of(defaults), subject, null, cost);
+    }
+
     /**
      * Avalia, executa a operação e libera as vagas ao terminar. Se rejeitada, o estágio retornado falha com
      * {@link ThrottleRejectedException} e a operação não é executada.

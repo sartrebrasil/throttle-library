@@ -57,6 +57,11 @@ public final class ThrottleEngine {
     private final ThrottleMetrics metrics;
     private final ThrottleSettings settings;
     private final Clock clock;
+    // uma queda do store degrada toda requisição: loga uma vez por intervalo, não uma por requisição
+    private final LogThrottle failureLog = new LogThrottle(Duration.ofSeconds(30), System.nanoTime());
+
+    /** Maior custo aceito por avaliação. */
+    public static final long MAX_COST = 1_000_000_000L;
 
     public ThrottleEngine(PlanProvider plans, LimitStore store, TenantResolver tenantResolver,
                           UserResolver userResolver, ClientIpResolver ipResolver, UsageRecorder recorder,
@@ -97,7 +102,19 @@ public final class ThrottleEngine {
     /** Avalia para uma identidade já resolvida (API programática, filas). */
     public CompletionStage<Decision> evaluate(String policy, Collection<LimitSpec> annotationLimits,
                                               ThrottleSubject subject, String correlationId) {
+        return evaluate(policy, annotationLimits, subject, correlationId, 1);
+    }
+
+    /**
+     * Como acima, mas a cota consome {@code cost} unidades (um lote de 500 itens custa 500). Rate e concorrência
+     * seguem contando uma requisição. O custo vem do código do serviço, nunca de um header do cliente.
+     */
+    public CompletionStage<Decision> evaluate(String policy, Collection<LimitSpec> annotationLimits,
+                                              ThrottleSubject subject, String correlationId, long cost) {
         requirePolicy(policy);
+        if (cost < 1 || cost > MAX_COST) {
+            throw new IllegalArgumentException("cost deve estar entre 1 e " + MAX_COST);
+        }
         CompletionStage<ResolvedPlan> plan;
         try {
             if (subject.tenant() == null) {
@@ -120,7 +137,7 @@ public final class ThrottleEngine {
                 .thenCompose(p -> p.suspended()
                         ? CompletableFuture.completedFuture(Decision.rejected(
                                 new Rejection(policy, null, null, Rejection.Reason.TENANT_SUSPENDED, 0)))
-                        : run(policy, merge(policy, annotationLimits, p), subject, correlationId))
+                        : run(policy, merge(policy, annotationLimits, p), subject, correlationId, cost))
                 .handle((d, ex) -> ex == null ? d : onFailure(policy, ex));
     }
 
@@ -143,13 +160,13 @@ public final class ThrottleEngine {
     // ---------------------------------------------------------------- execução
 
     private CompletionStage<Decision> run(String policy, Map<LimitId, LimitSpec> limits,
-                                          ThrottleSubject subject, String correlationId) {
+                                          ThrottleSubject subject, String correlationId, long cost) {
         // Limite cujo escopo não tem identidade (ex.: USER em requisição anônima) não se aplica.
         List<LimitSpec> ordered = limits.values().stream()
                 .filter(l -> subject.idFor(l.scope()) != null)
                 .sorted(Comparator.comparing(LimitSpec::type).thenComparing(LimitSpec::scope))
                 .toList();
-        Run run = new Run(policy, subject, correlationId);
+        Run run = new Run(policy, subject, correlationId, cost);
         return step(run, ordered, 0).thenApply(rejection ->
                 rejection == null ? allowedDecision(run) : rejectedDecision(run, rejection));
     }
@@ -206,7 +223,7 @@ public final class ThrottleEngine {
         String quotaKey = key + ":" + period;
         long ceiling = spec.ceiling(settings.quotaCeiling());
         CompletionStage<LimitResult> stage =
-                store.consumeQuota(quotaKey, spec.amount(), ceiling, spec.mode(), 1, quotaTtlMillis());
+                store.consumeQuota(quotaKey, spec.amount(), ceiling, spec.mode(), run.cost, quotaTtlMillis());
         return guard(run, stage, r -> {
             run.observe(spec, r, resetSeconds(spec));
             if (r.outcome() == Outcome.ALLOWED || r.outcome() == Outcome.SOFT_EXCEEDED) {
@@ -219,7 +236,7 @@ public final class ThrottleEngine {
                         run.pending.add(event);
                     }
                 }
-                run.quotas.add(new QuotaConsumption(quotaKey, 1, event));
+                run.quotas.add(new QuotaConsumption(quotaKey, run.cost, event));
                 if (spec.mode() == Mode.ALLOW_AND_METER) {
                     warnIfNeeded(run, spec, r, ceiling);
                 }
@@ -252,7 +269,7 @@ public final class ThrottleEngine {
         double ratio = (double) r.used() / ceiling;
         metrics.ceilingRatio(run.policy, spec.type(), spec.scope(), ratio);
         double threshold = settings.warnAt() * ceiling;
-        if (r.used() - 1 < threshold && r.used() >= threshold) {
+        if (r.used() - run.cost < threshold && r.used() >= threshold) {
             LOG.log(System.Logger.Level.WARNING,
                     "Tenant {0} chegou a {1}% do teto de segurança da cota (policy={2}, escopo={3}, usado={4}, teto={5})",
                     run.subject.tenant(), Math.round(ratio * 100), run.policy, spec.scope(), r.used(), ceiling);
@@ -319,15 +336,24 @@ public final class ThrottleEngine {
 
     private Rejection storeFailure(Run run, Throwable ex) {
         metrics.storeError("evaluate");
-        LOG.log(System.Logger.Level.ERROR, "Falha no store ao avaliar policy " + run.policy, ex);
+        logFailure("Falha no store ao avaliar policy " + run.policy, ex);
         return settings.failMode() == FailMode.OPEN
                 ? null
                 : new Rejection(run.policy, null, null, Rejection.Reason.STORE_UNAVAILABLE, 1);
     }
 
+    /** A métrica conta toda falha; o log sai no máximo uma vez por intervalo, com a contagem das omitidas. */
+    private void logFailure(String message, Throwable ex) {
+        long suppressed = failureLog.admit(System.nanoTime());
+        if (suppressed >= 0) {
+            String more = suppressed == 0 ? "" : " (" + suppressed + " falhas parecidas desde o último log)";
+            LOG.log(System.Logger.Level.ERROR, message + more, ex);
+        }
+    }
+
     private Decision onFailure(String policy, Throwable ex) {
         metrics.storeError("evaluate");
-        LOG.log(System.Logger.Level.ERROR, "Falha ao avaliar policy " + policy, ex);
+        logFailure("Falha ao avaliar policy " + policy, ex);
         return settings.failMode() == FailMode.OPEN
                 ? Decision.allowed()
                 : Decision.rejected(new Rejection(policy, null, null, Rejection.Reason.STORE_UNAVAILABLE, 1));
@@ -384,6 +410,7 @@ public final class ThrottleEngine {
         final String policy;
         final ThrottleSubject subject;
         final String correlationId;
+        final long cost;
         final List<Permit> permits = new ArrayList<>();
         final List<QuotaConsumption> quotas = new ArrayList<>();
         final List<UsageEvent> pending = new ArrayList<>();
@@ -392,10 +419,11 @@ public final class ThrottleEngine {
         double infoRatio = Double.MAX_VALUE;
         long quotaRemaining = -1;
 
-        Run(String policy, ThrottleSubject subject, String correlationId) {
+        Run(String policy, ThrottleSubject subject, String correlationId, long cost) {
             this.policy = policy;
             this.subject = subject;
             this.correlationId = correlationId;
+            this.cost = cost;
         }
 
         void observe(LimitSpec spec, LimitResult r, long resetSeconds) {

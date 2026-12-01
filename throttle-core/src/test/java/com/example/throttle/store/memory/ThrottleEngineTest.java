@@ -209,6 +209,38 @@ class ThrottleEngineTest {
     }
 
     @Test
+    void custoConsomeVariasUnidadesDaCotaEUmaSoVagaDeRate() {
+        ThrottleEngine e = engine();
+        var subject = new com.example.throttle.model.ThrottleSubject(
+                new com.example.throttle.model.TenantId("t1"), null, "1.1.1.1", null);
+
+        Decision lote = e.evaluate(POLICY, List.of(), subject, null, 2).toCompletableFuture().join();
+        assertTrue(lote.isAllowed());
+        assertEquals(1, lote.quotaRemaining().getAsLong()); // cota 3, consumiu 2
+        lote.complete(false);
+        clock.advance(Duration.ofSeconds(2));
+
+        Decision estoura = e.evaluate(POLICY, List.of(), subject, null, 2).toCompletableFuture().join();
+        assertTrue(estoura.isRejected()); // 2 + 2 > 3: não cabe, e nada é somado
+        assertEquals(LimitType.QUOTA, estoura.rejection().limitType());
+        clock.advance(Duration.ofSeconds(2));
+
+        Decision cabe = e.evaluate(POLICY, List.of(), subject, null, 1).toCompletableFuture().join();
+        assertTrue(cabe.isAllowed()); // a recusa anterior não deixou rastro na cota
+    }
+
+    @Test
+    void custoForaDoIntervaloEhRecusado() {
+        ThrottleEngine e = engine();
+        var subject = new com.example.throttle.model.ThrottleSubject(
+                new com.example.throttle.model.TenantId("t1"), null, "1.1.1.1", null);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> e.evaluate(POLICY, List.of(), subject, null, 0));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> e.evaluate(POLICY, List.of(), subject, null, ThrottleEngine.MAX_COST + 1));
+    }
+
+    @Test
     void customExcedeACotaGeraEventoEBateNoTeto() {
         // cota contratada 2, teto 1.5x = 3
         assignments.put("t-custom", new TenantAssignment("custom", Map.of(POLICY, List.of(
