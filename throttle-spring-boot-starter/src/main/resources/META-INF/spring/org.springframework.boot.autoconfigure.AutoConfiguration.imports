@@ -2,6 +2,7 @@ com.example.throttle.autoconfigure.ThrottleAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleMemoryStoreAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleBucket4jAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleRedisAutoConfiguration
+com.example.throttle.autoconfigure.ThrottleRedisMissingAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleHttpPlanAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleJdbcAutoConfiguration
 com.example.throttle.autoconfigure.ThrottleMetricsAutoConfiguration

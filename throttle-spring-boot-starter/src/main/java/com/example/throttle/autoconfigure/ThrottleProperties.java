@@ -23,6 +23,21 @@ public class ThrottleProperties {
     @Deprecated(forRemoval = true)
     public enum TenantSource { PROPERTIES, JDBC }
 
+    private static Duration positive(Duration value, String name) {
+        if (value == null || value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(name + " deve ser maior que zero");
+        }
+        return value;
+    }
+
+    /** O teto de segurança é um multiplicador do contratado: abaixo de 1 bloquearia antes do limite. */
+    private static double multiplier(double value, String name) {
+        if (!Double.isFinite(value) || value < 1.0) {
+            throw new IllegalArgumentException(name + " deve ser finito e >= 1.0");
+        }
+        return value;
+    }
+
     private boolean enabled = true;
     private Store store = Store.MEMORY;
     private PlanSource planSource = PlanSource.AUTO;
@@ -74,9 +89,9 @@ public class ThrottleProperties {
     public String getKeyPrefix() { return keyPrefix; }
     public void setKeyPrefix(String keyPrefix) { this.keyPrefix = keyPrefix; }
     public Duration getPlanCacheTtl() { return planCacheTtl; }
-    public void setPlanCacheTtl(Duration planCacheTtl) { this.planCacheTtl = planCacheTtl; }
+    public void setPlanCacheTtl(Duration planCacheTtl) { this.planCacheTtl = positive(planCacheTtl, "throttle.plan-cache-ttl"); }
     public Duration getConcurrencyLease() { return concurrencyLease; }
-    public void setConcurrencyLease(Duration concurrencyLease) { this.concurrencyLease = concurrencyLease; }
+    public void setConcurrencyLease(Duration concurrencyLease) { this.concurrencyLease = positive(concurrencyLease, "throttle.concurrency-lease"); }
     public HardCeiling getHardCeiling() { return hardCeiling; }
     public Identity getIdentity() { return identity; }
     public Ip getIp() { return ip; }
@@ -101,13 +116,18 @@ public class ThrottleProperties {
         private double warnAt = 0.8;
 
         public double getQuota() { return quota; }
-        public void setQuota(double quota) { this.quota = quota; }
+        public void setQuota(double quota) { this.quota = multiplier(quota, "throttle.hard-ceiling.quota"); }
         public double getRate() { return rate; }
-        public void setRate(double rate) { this.rate = rate; }
+        public void setRate(double rate) { this.rate = multiplier(rate, "throttle.hard-ceiling.rate"); }
         public double getConcurrency() { return concurrency; }
-        public void setConcurrency(double concurrency) { this.concurrency = concurrency; }
+        public void setConcurrency(double concurrency) { this.concurrency = multiplier(concurrency, "throttle.hard-ceiling.concurrency"); }
         public double getWarnAt() { return warnAt; }
-        public void setWarnAt(double warnAt) { this.warnAt = warnAt; }
+        public void setWarnAt(double warnAt) {
+            if (!(warnAt > 0 && warnAt <= 1)) {
+                throw new IllegalArgumentException("throttle.hard-ceiling.warn-at deve estar entre 0 (exclusivo) e 1");
+            }
+            this.warnAt = warnAt;
+        }
     }
 
     public static class Identity {
@@ -167,7 +187,12 @@ public class ThrottleProperties {
         private int poolSize = 4;
 
         public int getPoolSize() { return poolSize; }
-        public void setPoolSize(int poolSize) { this.poolSize = poolSize; }
+        public void setPoolSize(int poolSize) {
+            if (poolSize < 1) {
+                throw new IllegalArgumentException("throttle.jdbc.pool-size deve ser >= 1");
+            }
+            this.poolSize = poolSize;
+        }
     }
 
     /** Cliente HTTP que lê o plano resolvido no {@code throttle-admin}. */
@@ -187,7 +212,12 @@ public class ThrottleProperties {
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public Duration getStaleFor() { return staleFor; }
-        public void setStaleFor(Duration staleFor) { this.staleFor = staleFor; }
+        public void setStaleFor(Duration staleFor) {
+            if (staleFor != null && staleFor.isNegative()) {
+                throw new IllegalArgumentException("throttle.http-plan.stale-for não pode ser negativo");
+            }
+            this.staleFor = staleFor;
+        }
         public Duration getConnectTimeout() { return finite(connectTimeout, DEFAULT_CONNECT_TIMEOUT); }
         public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }
         public Duration getReadTimeout() { return finite(readTimeout, DEFAULT_READ_TIMEOUT); }
