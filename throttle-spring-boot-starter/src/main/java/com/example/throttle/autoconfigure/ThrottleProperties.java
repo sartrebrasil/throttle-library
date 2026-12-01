@@ -48,6 +48,8 @@ public class ThrottleProperties {
     private String keyPrefix = "throttle";
     private Duration planCacheTtl = Duration.ofSeconds(60);
     private Duration concurrencyLease = Duration.ofSeconds(60);
+    /** Máximo de tenants no cache de planos; acima disso saem as entradas vencidas e depois quaisquer. */
+    private int planCacheMaxEntries = 100_000;
     private final HardCeiling hardCeiling = new HardCeiling();
     private final Identity identity = new Identity();
     private final Ip ip = new Ip();
@@ -90,6 +92,13 @@ public class ThrottleProperties {
     public void setKeyPrefix(String keyPrefix) { this.keyPrefix = keyPrefix; }
     public Duration getPlanCacheTtl() { return planCacheTtl; }
     public void setPlanCacheTtl(Duration planCacheTtl) { this.planCacheTtl = positive(planCacheTtl, "throttle.plan-cache-ttl"); }
+    public int getPlanCacheMaxEntries() { return planCacheMaxEntries; }
+    public void setPlanCacheMaxEntries(int planCacheMaxEntries) {
+        if (planCacheMaxEntries < 1) {
+            throw new IllegalArgumentException("throttle.plan-cache-max-entries deve ser >= 1");
+        }
+        this.planCacheMaxEntries = planCacheMaxEntries;
+    }
     public Duration getConcurrencyLease() { return concurrencyLease; }
     public void setConcurrencyLease(Duration concurrencyLease) { this.concurrencyLease = positive(concurrencyLease, "throttle.concurrency-lease"); }
     public HardCeiling getHardCeiling() { return hardCeiling; }

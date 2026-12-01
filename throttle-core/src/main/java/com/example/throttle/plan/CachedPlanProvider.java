@@ -23,16 +23,27 @@ public final class CachedPlanProvider implements PlanProvider {
     private final PlanProvider delegate;
     private final long ttlNanos;
     private final long staleNanos;
+    private final int maxEntries;
     private final LongSupplier nanoTime;
     private final AtomicLong tickets = new AtomicLong();
     private final ConcurrentHashMap<String, Entry> cache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CompletableFuture<ResolvedPlan>> inflight = new ConcurrentHashMap<>();
 
     public CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor) {
-        this(delegate, ttl, staleFor, System::nanoTime);
+        this(delegate, ttl, staleFor, PlanCacheLimit.DEFAULT_MAX_ENTRIES, System::nanoTime);
+    }
+
+    /** @param maxEntries máximo de chaves guardadas (tenants e planos default); acima disso saem as vencidas e depois quaisquer. */
+    public CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, int maxEntries) {
+        this(delegate, ttl, staleFor, maxEntries, System::nanoTime);
     }
 
     CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, LongSupplier nanoTime) {
+        this(delegate, ttl, staleFor, PlanCacheLimit.DEFAULT_MAX_ENTRIES, nanoTime);
+    }
+
+    CachedPlanProvider(PlanProvider delegate, Duration ttl, Duration staleFor, int maxEntries, LongSupplier nanoTime) {
+        this.maxEntries = PlanCacheLimit.require(maxEntries);
         this.delegate = delegate;
         this.ttlNanos = ttl.toNanos();
         this.staleNanos = staleFor.toNanos();
@@ -118,6 +129,11 @@ public final class CachedPlanProvider implements PlanProvider {
         Entry stored = cache.compute(key, (k, old) -> old != null && old.ticket >= ticket
                 ? old
                 : new Entry(plan, nanoTime.getAsLong(), ticket));
+        if (cache.size() > maxEntries) {
+            long now = nanoTime.getAsLong();
+            // uma entrada além do stale já não serve nem como resposta antiga
+            PlanCacheLimit.evict(cache, maxEntries, e -> now - e.loadedAtNanos >= Math.max(ttlNanos, staleNanos));
+        }
         return stored.plan;
     }
 

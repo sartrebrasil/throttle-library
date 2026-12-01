@@ -26,6 +26,7 @@ public final class CachingPlanProvider implements PlanProvider {
     private final TenantAssignmentSource source;
     private final String defaultPlan;
     private final long ttlNanos;
+    private final int maxEntries;
     private final ConcurrentHashMap<TenantId, Entry> cache = new ConcurrentHashMap<>();
 
     public CachingPlanProvider(PlanCatalog catalog, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
@@ -33,6 +34,16 @@ public final class CachingPlanProvider implements PlanProvider {
     }
 
     public CachingPlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source, String defaultPlan, Duration ttl) {
+        this(catalogs, source, defaultPlan, ttl, PlanCacheLimit.DEFAULT_MAX_ENTRIES);
+    }
+
+    /**
+     * @param maxEntries máximo de tenants guardados. Tenant desconhecido também entra (com o plano default), então sem
+     *                   limite uma sequência de ids forjados faria o heap crescer.
+     */
+    public CachingPlanProvider(PlanCatalogSource catalogs, TenantAssignmentSource source, String defaultPlan,
+                               Duration ttl, int maxEntries) {
+        this.maxEntries = PlanCacheLimit.require(maxEntries);
         this.catalogs = catalogs;
         this.source = source;
         this.defaultPlan = defaultPlan;
@@ -48,6 +59,9 @@ public final class CachingPlanProvider implements PlanProvider {
         }
         Entry fresh = new Entry(load(tenant), now);
         cache.put(tenant, fresh);
+        if (cache.size() > maxEntries) {
+            PlanCacheLimit.evict(cache, maxEntries, e -> now - e.loadedAtNanos() >= ttlNanos);
+        }
         fresh.future().whenComplete((r, ex) -> {
             if (ex != null) {
                 cache.remove(tenant, fresh);

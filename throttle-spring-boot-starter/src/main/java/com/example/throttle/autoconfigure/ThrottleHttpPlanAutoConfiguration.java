@@ -54,7 +54,7 @@ public class ThrottleHttpPlanAutoConfiguration {
         Duration ttl = props.getPlanCacheTtl();
         Duration stale = http.getStaleFor() == null ? ttl.multipliedBy(2) : http.getStaleFor();
         return new CachedPlanProvider(new HttpPlanProvider(client, throttleHttpExecutor, http.getRequestTimeout()),
-                ttl, stale);
+                ttl, stale, props.getPlanCacheMaxEntries());
     }
 
     /**

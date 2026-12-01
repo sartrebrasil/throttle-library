@@ -69,7 +69,8 @@ public class ThrottleAutoConfiguration {
             throw new IllegalStateException(
                     "throttle.plan-source=jdbc exige a dependência throttle-admin e um DataSource/JdbcTemplate configurados");
         }
-        return new CachingPlanProvider(catalogs, source, props.getDefaultPlan(), props.getPlanCacheTtl());
+        return new CachingPlanProvider(catalogs, source, props.getDefaultPlan(), props.getPlanCacheTtl(),
+                props.getPlanCacheMaxEntries());
     }
 
     @Bean
