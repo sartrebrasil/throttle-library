@@ -28,7 +28,7 @@ public final class OverrideRepository {
     List<TenantOverride> findByContract(String tenantPlanId) {
         return jdbc.query("""
                 SELECT id, plan_limit_id, limit_value, mode, burst, ceiling_multiplier, ceiling, reason
-                  FROM tenant_limit_override
+                  FROM throttle_tenant_limit_override
                  WHERE tenant_plan_id = ?
                  ORDER BY id
                 """, MAPPER, tenantPlanId);
@@ -37,7 +37,7 @@ public final class OverrideRepository {
     Optional<TenantOverride> findById(String id) {
         List<TenantOverride> rows = jdbc.query("""
                 SELECT id, plan_limit_id, limit_value, mode, burst, ceiling_multiplier, ceiling, reason
-                  FROM tenant_limit_override
+                  FROM throttle_tenant_limit_override
                  WHERE id = ?
                 """, MAPPER, id);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
@@ -46,7 +46,7 @@ public final class OverrideRepository {
     void insert(String id, String tenantPlanId, String planLimitId, String value, String mode,
                 Long burst, Double ceilingMultiplier, Long ceiling, String reason) {
         jdbc.update("""
-                INSERT INTO tenant_limit_override
+                INSERT INTO throttle_tenant_limit_override
                     (id, tenant_plan_id, plan_limit_id, limit_value, mode, burst, ceiling_multiplier, ceiling, reason)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, tenantPlanId, planLimitId, value, mode, burst, ceilingMultiplier, ceiling, reason);
@@ -54,7 +54,7 @@ public final class OverrideRepository {
 
     int deleteByIdAndContract(String id, String tenantPlanId) {
         return jdbc.update("""
-                DELETE FROM tenant_limit_override
+                DELETE FROM throttle_tenant_limit_override
                  WHERE id = ? AND tenant_plan_id = ?
                 """, id, tenantPlanId);
     }

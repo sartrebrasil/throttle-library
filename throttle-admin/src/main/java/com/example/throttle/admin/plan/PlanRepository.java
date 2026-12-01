@@ -39,7 +39,7 @@ public final class PlanRepository {
     List<Plan> findAll() {
         return jdbc.query("""
                 SELECT id, code, version, name, status, extends_plan_id, soft_by_default
-                  FROM plan
+                  FROM throttle_plan
                  ORDER BY code, version
                 """, PLAN_MAPPER);
     }
@@ -47,7 +47,7 @@ public final class PlanRepository {
     List<Plan> lockAll() {
         return jdbc.query("""
                 SELECT id, code, version, name, status, extends_plan_id, soft_by_default
-                  FROM plan
+                  FROM throttle_plan
                  ORDER BY id
                    FOR UPDATE
                 """, PLAN_MAPPER);
@@ -56,7 +56,7 @@ public final class PlanRepository {
     Optional<Plan> findById(String id) {
         List<Plan> rows = jdbc.query("""
                 SELECT id, code, version, name, status, extends_plan_id, soft_by_default
-                  FROM plan WHERE id = ?
+                  FROM throttle_plan WHERE id = ?
                 """, PLAN_MAPPER, id);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
@@ -64,34 +64,34 @@ public final class PlanRepository {
     Optional<Plan> lockById(String id) {
         List<Plan> rows = jdbc.query("""
                 SELECT id, code, version, name, status, extends_plan_id, soft_by_default
-                  FROM plan WHERE id = ? FOR UPDATE
+                  FROM throttle_plan WHERE id = ? FOR UPDATE
                 """, PLAN_MAPPER, id);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
     void deprecateActiveByCode(String code) {
-        jdbc.update("UPDATE plan SET status = 'DEPRECATED' WHERE code = ? AND status = 'ACTIVE'", code);
+        jdbc.update("UPDATE throttle_plan SET status = 'DEPRECATED' WHERE code = ? AND status = 'ACTIVE'", code);
     }
 
     void insertPlan(String id, String code, int version, String name, String extendsPlanId, boolean softByDefault) {
         jdbc.update("""
-                INSERT INTO plan (id, code, version, name, extends_plan_id, soft_by_default)
+                INSERT INTO throttle_plan (id, code, version, name, extends_plan_id, soft_by_default)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, id, code, version, name, extendsPlanId, softByDefault);
     }
 
     void updateExtends(String id, String extendsPlanId) {
-        jdbc.update("UPDATE plan SET extends_plan_id = ? WHERE id = ?", extendsPlanId, id);
+        jdbc.update("UPDATE throttle_plan SET extends_plan_id = ? WHERE id = ?", extendsPlanId, id);
     }
 
     void updateStatus(String id, String status) {
-        jdbc.update("UPDATE plan SET status = ? WHERE id = ?", status, id);
+        jdbc.update("UPDATE throttle_plan SET status = ? WHERE id = ?", status, id);
     }
 
     List<PlanLimit> findLimitsByPlan(String planId) {
         return jdbc.query("""
                 SELECT id, plan_id, policy, limit_type, scope, limit_value, mode, burst, ceiling_multiplier, ceiling
-                  FROM plan_limit
+                  FROM throttle_plan_limit
                  WHERE plan_id = ?
                  ORDER BY policy, limit_type, scope
                 """, LIMIT_MAPPER, planId);
@@ -100,7 +100,7 @@ public final class PlanRepository {
     List<PlanLimit> findAllLimits() {
         return jdbc.query("""
                 SELECT id, plan_id, policy, limit_type, scope, limit_value, mode, burst, ceiling_multiplier, ceiling
-                  FROM plan_limit
+                  FROM throttle_plan_limit
                  ORDER BY id
                 """, LIMIT_MAPPER);
     }
@@ -108,7 +108,7 @@ public final class PlanRepository {
     Optional<PlanLimit> findLimitById(String limitId) {
         List<PlanLimit> rows = jdbc.query("""
                 SELECT id, plan_id, policy, limit_type, scope, limit_value, mode, burst, ceiling_multiplier, ceiling
-                  FROM plan_limit WHERE id = ?
+                  FROM throttle_plan_limit WHERE id = ?
                 """, LIMIT_MAPPER, limitId);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
@@ -116,28 +116,28 @@ public final class PlanRepository {
     void insertLimit(String id, String planId, String policy, String type, String scope, String value,
                      String mode, Long burst, Double ceilingMultiplier, Long ceiling) {
         jdbc.update("""
-                INSERT INTO plan_limit
+                INSERT INTO throttle_plan_limit
                     (id, plan_id, policy, limit_type, scope, limit_value, mode, burst, ceiling_multiplier, ceiling)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, planId, policy, type, scope, value, mode, burst, ceilingMultiplier, ceiling);
     }
 
     int deleteLimit(String planId, String limitId) {
-        return jdbc.update("DELETE FROM plan_limit WHERE id = ? AND plan_id = ?", limitId, planId);
+        return jdbc.update("DELETE FROM throttle_plan_limit WHERE id = ? AND plan_id = ?", limitId, planId);
     }
 
     List<OpenOverrideRef> findOpenOverrides() {
         return jdbc.query("""
                 SELECT tp.plan_id, o.plan_limit_id
-                  FROM tenant_limit_override o
-                  JOIN tenant_plan tp ON tp.id = o.tenant_plan_id
+                  FROM throttle_tenant_limit_override o
+                  JOIN throttle_tenant_plan tp ON tp.id = o.tenant_plan_id
                  WHERE tp.valid_to IS NULL
                 """, (rs, n) -> new OpenOverrideRef(rs.getString("plan_id"), rs.getString("plan_limit_id")));
     }
 
     boolean hasAnyOverrideReferencing(String limitId) {
         Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM tenant_limit_override WHERE plan_limit_id = ?",
+                "SELECT COUNT(*) FROM throttle_tenant_limit_override WHERE plan_limit_id = ?",
                 Integer.class, limitId);
         return count != null && count > 0;
     }

@@ -28,8 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:admin-${random.uuid};DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/throttle/h2/V202611270001__tenants_plans_and_limits.sql",
+        "spring.flyway.locations=classpath:db/throttle/h2",
         "throttle.plan-cache-ttl=5m",
         "throttle.admin.allow-unsecured=true"
 })

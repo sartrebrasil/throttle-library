@@ -114,8 +114,22 @@ throttle:
 
 Com `throttle.plan-source: auto` (padrão):
 1. Se `throttle.http-plan.base-url` estiver configurada → busca o plano resolvido via HTTP no `throttle-admin` com cache (`throttle.plan-cache-ttl`) e *stale-on-error* (`throttle.http-plan.stale-for`, padrão 2× TTL; timeouts `connect-timeout: 2s`, `read-timeout: 2s`, `request-timeout: 3s`). A autenticação fica nos interceptors/headers do `RestClient.Builder` da aplicação (clonado sem mutar o builder original).
-2. Senão, se `throttle-admin` e um `DataSource` estiverem presentes → lê direto via JDBC (`db/throttle/h2` no H2; `db/throttle/postgresql` no PostgreSQL, migração `V202611270001__tenants_plans_and_limits`), sem passar por HTTP.
+2. Senão, se `throttle-admin` e um `DataSource` estiverem presentes → lê direto via JDBC, sem passar por HTTP. O schema precisa existir antes (ver *Schema do catálogo JDBC*).
 3. Senão → lê `throttle.plans` e `throttle.tenants` do YAML (`properties`).
+
+#### Schema do catálogo JDBC
+
+O `throttle-admin` traz as migrações Flyway em `db/throttle/h2` e `db/throttle/postgresql` (tabelas `throttle_*`, versão `V202611270001`). Elas não rodam sozinhas: adicione `spring-boot-starter-flyway` (e `flyway-database-postgresql` no PostgreSQL) e aponte o Flyway para o diretório do seu banco, junto com as migrações da aplicação:
+
+```yaml
+spring.flyway.locations: classpath:db/migration,classpath:db/throttle/postgresql
+```
+
+Cuidados:
+- Use **um** diretório de vendor por vez; apontar para `classpath:db/throttle` carrega h2 e postgresql juntos (versão duplicada).
+- A versão `202611270001` entra no mesmo histórico da aplicação e vira a maior. Se as migrações da aplicação são sequenciais (`V1..Vn`), as próximas serão rejeitadas por estarem fora de ordem. Nesse caso use um histórico próprio (um bean `Flyway` com `table("throttle_schema_history")` e `locations` do throttle) ou migrações da aplicação com versão por data.
+- A demo `throttle-demo-jdbc` mostra a configuração em H2. O teste `ThrottleMigrationTest` roda as migrações de H2 e PostgreSQL (Testcontainers, ignorado sem Docker).
+- Migrações antigas em `db/throttle/schema.sql` e `schema-postgres.sql` foram removidas, e as tabelas ganharam o prefixo `throttle_`: quem usava os scripts antigos precisa migrar para os novos.
 
 No catálogo JDBC, a chave do plano é `código@versão`; `throttle.default-plan` continua sendo o código e aponta para a única versão `ACTIVE`. Tenant `SUSPENDED` recebe 403 sem consumir contador.
 

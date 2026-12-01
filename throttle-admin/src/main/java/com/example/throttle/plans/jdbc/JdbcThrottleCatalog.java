@@ -32,8 +32,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Catálogo e contratação lidos do banco
- * ({@code db/throttle/h2} ou {@code db/throttle/postgresql},
- * migração {@code V202611270001__tenants_plans_and_limits.sql}).
+ * (migrações Flyway em {@code db/throttle/h2} ou {@code db/throttle/postgresql}).
  * JDBC é bloqueante: toda leitura por tenant roda no {@link Executor} informado.
  *
  * <p>A chave de um plano no {@link PlanCatalog} é {@code código@versão}, para duas versões do mesmo
@@ -102,7 +101,7 @@ public final class JdbcThrottleCatalog implements PlanCatalogSource, TenantAssig
 
     private TenantLookup load(String tenantId) {
         Snapshot snap = snapshot();
-        List<String> statuses = jdbc.queryForList("SELECT status FROM tenant WHERE id = ?", String.class, tenantId);
+        List<String> statuses = jdbc.queryForList("SELECT status FROM throttle_tenant WHERE id = ?", String.class, tenantId);
         if (statuses.isEmpty()) {
             return TenantLookup.unknown();
         }
@@ -111,8 +110,8 @@ public final class JdbcThrottleCatalog implements PlanCatalogSource, TenantAssig
         }
         List<OpenPlan> open = jdbc.query("""
                 SELECT tp.id, p.id AS plan_id, p.code, p.version
-                  FROM tenant_plan tp
-                  JOIN plan p ON p.id = tp.plan_id
+                  FROM throttle_tenant_plan tp
+                  JOIN throttle_plan p ON p.id = tp.plan_id
                  WHERE tp.tenant_id = ? AND tp.valid_to IS NULL
                 """, (rs, n) -> new OpenPlan(rs.getString("id"), rs.getString("plan_id"),
                 rs.getString("code"), rs.getInt("version")), tenantId);
@@ -125,7 +124,7 @@ public final class JdbcThrottleCatalog implements PlanCatalogSource, TenantAssig
         }
         List<OverrideRow> rawOverrides = jdbc.query("""
                 SELECT plan_limit_id, limit_value, mode, burst, ceiling_multiplier, ceiling
-                  FROM tenant_limit_override
+                  FROM throttle_tenant_limit_override
                  WHERE tenant_plan_id = ?
                  ORDER BY id
                 """, (rs, n) -> new OverrideRow(rs.getString("plan_limit_id"), rs.getString("limit_value"),
@@ -189,15 +188,17 @@ public final class JdbcThrottleCatalog implements PlanCatalogSource, TenantAssig
     private Snapshot reloadLocked() {
         long gen = generation.get();
         Snapshot loaded = loadSnapshot();
-        if (generation.get() == gen) {
-            snapshot = loaded;
+        snapshot = loaded;
+        // invalidate() runs outside the lock: re-check after the store so a stale load never outlives it
+        if (generation.get() != gen) {
+            snapshot = null;
         }
         return loaded;
     }
 
     private Snapshot loadSnapshot() {
         List<PlanRow> plans = jdbc.query("""
-                SELECT id, code, version, status, extends_plan_id, soft_by_default FROM plan ORDER BY id
+                SELECT id, code, version, status, extends_plan_id, soft_by_default FROM throttle_plan ORDER BY id
                 """, (rs, n) -> new PlanRow(rs.getString("id"), rs.getString("code"), rs.getInt("version"),
                 rs.getString("status"), rs.getString("extends_plan_id"), rs.getBoolean("soft_by_default")));
         Map<String, PlanRow> byId = new LinkedHashMap<>();
@@ -207,7 +208,7 @@ public final class JdbcThrottleCatalog implements PlanCatalogSource, TenantAssig
         Map<String, Map<String, List<LimitSpec>>> own = new LinkedHashMap<>();
         jdbc.query("""
                 SELECT id, plan_id, policy, limit_type, scope, limit_value, mode, burst, ceiling_multiplier, ceiling
-                  FROM plan_limit ORDER BY id
+                  FROM throttle_plan_limit ORDER BY id
                 """, rs -> {
             String planId = rs.getString("plan_id");
             PlanRow plan = byId.get(planId);

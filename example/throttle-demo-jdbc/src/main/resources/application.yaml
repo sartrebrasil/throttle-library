@@ -6,10 +6,11 @@ spring:
     url: jdbc:h2:mem:throttle;DB_CLOSE_DELAY=-1
     username: sa
     password:
+  flyway:
+    locations: classpath:db/throttle/h2
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/throttle/h2/V202611270001__tenants_plans_and_limits.sql
       data-locations: classpath:data.sql
 
 # Serviço único: com throttle-admin + DataSource e sem throttle.http-plan.base-url,

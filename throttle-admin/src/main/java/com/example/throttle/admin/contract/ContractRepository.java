@@ -30,7 +30,7 @@ public final class ContractRepository {
     List<Contract> findByTenant(String tenantId) {
         return jdbc.query("""
                 SELECT id, plan_id, valid_from, valid_to
-                  FROM tenant_plan
+                  FROM throttle_tenant_plan
                  WHERE tenant_id = ?
                  ORDER BY valid_from, id
                 """, MAPPER, tenantId);
@@ -39,7 +39,7 @@ public final class ContractRepository {
     Optional<Contract> findById(String id) {
         List<Contract> rows = jdbc.query("""
                 SELECT id, plan_id, valid_from, valid_to
-                  FROM tenant_plan WHERE id = ?
+                  FROM throttle_tenant_plan WHERE id = ?
                 """, MAPPER, id);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
@@ -47,7 +47,7 @@ public final class ContractRepository {
     Optional<OpenRow> findOpen(String tenantId) {
         List<OpenRow> rows = jdbc.query("""
                 SELECT id, plan_id, valid_from
-                  FROM tenant_plan
+                  FROM throttle_tenant_plan
                  WHERE tenant_id = ? AND valid_to IS NULL
                 """, (rs, n) -> new OpenRow(
                 rs.getString("id"),
@@ -58,7 +58,7 @@ public final class ContractRepository {
 
     void closeOpen(String tenantId, Instant validTo) {
         jdbc.update("""
-                UPDATE tenant_plan
+                UPDATE throttle_tenant_plan
                    SET valid_to = ?
                  WHERE tenant_id = ? AND valid_to IS NULL
                 """, OffsetDateTime.ofInstant(validTo, ZoneOffset.UTC), tenantId);
@@ -66,7 +66,7 @@ public final class ContractRepository {
 
     void insert(String id, String tenantId, String planId, Instant validFrom) {
         jdbc.update("""
-                INSERT INTO tenant_plan (id, tenant_id, plan_id, valid_from)
+                INSERT INTO throttle_tenant_plan (id, tenant_id, plan_id, valid_from)
                 VALUES (?, ?, ?, ?)
                 """, id, tenantId, planId, OffsetDateTime.ofInstant(validFrom, ZoneOffset.UTC));
     }

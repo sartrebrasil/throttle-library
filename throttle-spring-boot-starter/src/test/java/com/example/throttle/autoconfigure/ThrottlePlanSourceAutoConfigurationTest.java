@@ -15,8 +15,6 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
@@ -84,13 +82,13 @@ class ThrottlePlanSourceAutoConfigurationTest {
                         "spring.datasource.username=sa")
                 .run(ctx -> {
                     DataSource ds = ctx.getBean(DataSource.class);
-                    new ResourceDatabasePopulator(new ClassPathResource("db/throttle/h2/V202611270001__tenants_plans_and_limits.sql")).execute(ds);
+                    org.flywaydb.core.Flyway.configure().dataSource(ds).locations("classpath:db/throttle/h2").load().migrate();
                     ctx.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
-                            "INSERT INTO plan (id, code, version, name) VALUES ('p1', 'free', 1, 'Free')");
+                            "INSERT INTO throttle_plan (id, code, version, name) VALUES ('p1', 'free', 1, 'Free')");
                     ctx.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
-                            "INSERT INTO tenant (id, name) VALUES ('acme', 'Acme')");
+                            "INSERT INTO throttle_tenant (id, name) VALUES ('acme', 'Acme')");
                     ctx.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
-                            "INSERT INTO tenant_plan (id, tenant_id, plan_id, valid_from) VALUES ('tp1', 'acme', 'p1', CURRENT_TIMESTAMP)");
+                            "INSERT INTO throttle_tenant_plan (id, tenant_id, plan_id, valid_from) VALUES ('tp1', 'acme', 'p1', CURRENT_TIMESTAMP)");
 
                     assertThat(ctx).hasSingleBean(JdbcThrottleCatalog.class);
                     assertThat(ctx.getBean(TenantAssignmentSource.class)).isInstanceOf(JdbcThrottleCatalog.class);
