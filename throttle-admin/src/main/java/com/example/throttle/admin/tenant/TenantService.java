@@ -1,5 +1,6 @@
 package com.example.throttle.admin.tenant;
 
+import com.example.throttle.admin.audit.AuditLog;
 import com.example.throttle.admin.shared.AdminException;
 import com.example.throttle.admin.shared.AdminInputs;
 import com.example.throttle.admin.shared.CacheInvalidator;
@@ -15,11 +16,18 @@ public class TenantService {
     private final TenantRepository repo;
     private final TransactionOperations tx;
     private final CacheInvalidator cacheInvalidator;
+    private final AuditLog audit;
 
     public TenantService(TenantRepository repo, TransactionOperations tx, CacheInvalidator cacheInvalidator) {
+        this(repo, tx, cacheInvalidator, AuditLog.NOOP);
+    }
+
+    public TenantService(TenantRepository repo, TransactionOperations tx, CacheInvalidator cacheInvalidator,
+                         AuditLog audit) {
         this.repo = repo;
         this.tx = tx;
         this.cacheInvalidator = cacheInvalidator;
+        this.audit = audit;
     }
 
     public List<Tenant> list(Integer limit, String afterId) {
@@ -45,6 +53,7 @@ public class TenantService {
         String cleanName = AdminInputs.requireText(name, "name", 200);
         return AdminInputs.inTx(tx, () -> {
             repo.insert(tenantId, cleanName);
+            audit.record("TENANT_CREATED", "TENANT", tenantId, tenantId, "name=" + cleanName);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(tenantId).orElseThrow();
         });
@@ -58,6 +67,7 @@ public class TenantService {
         return AdminInputs.inTx(tx, () -> {
             lockOrThrow(id);
             repo.updateStatus(id.trim(), cleanStatus);
+            audit.record("TENANT_STATUS_CHANGED", "TENANT", id.trim(), id.trim(), "status=" + cleanStatus);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(id.trim()).orElseThrow();
         });

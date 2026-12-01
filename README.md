@@ -170,6 +170,17 @@ Propriedades de controle:
 - `throttle.admin.tenants.write` (`true`): `false` omite `POST /tenants` e `PUT /tenants/{id}/status` quando outro serviço é dono do cadastro de tenants.
 - `throttle.admin.allow-unsecured` (`false`): sem um `SecurityFilterChain` no contexto, a aplicação **recusa subir**. Use `true` apenas em demo local ou quando um gateway/proxy externo já autentica à frente (emite `WARNING` no log).
 
+### Planos em uso e auditoria
+
+Um plano que algum tenant já contratou (ou que um plano contratado herda) não aceita mais `POST/DELETE .../limits` nem
+`PUT .../extends`: responde 409 (`PLAN_IN_USE`). Para mudar, `POST /plans/{id}/clone` cria a próxima versão `ACTIVE`, com os
+mesmos limites e herança; quem já contratou fica na versão anterior até trocar de plano.
+
+Toda escrita do cadastro grava em `throttle_audit` (ação, entidade, tenant, ator e um resumo) **na mesma transação** da mudança.
+O ator é o `Authentication.getName()` do Spring Security, ou `unknown`; declare um bean `Supplier<String>` chamado
+`throttleAdminActor` para outra origem. No PostgreSQL um gatilho recusa `UPDATE` e `DELETE`; no H2 (demo e testes) não há gatilho.
+A migração é `V202612010001__audit.sql`, no mesmo diretório de vendor das demais.
+
 ### Precedência de valores
 
 1. override do tenant → 2. plano do tenant (herança resolvida) → 3. anotação → 4. `throttle.defaults.*`
@@ -188,6 +199,7 @@ Declare um bean para substituir qualquer um: `PlanProvider`, `TenantAssignmentSo
 
 - **`UsageRecorder`**: grave os eventos em outbox/fila para o billing consumir.
 - **Fora de HTTP**: injete `ThrottleService` (`check`, `guard`) e `UsageMeter` (documentos processados, sem bloqueio).
+- **Custo**: `ThrottleService.check(policy, subject, custo, ...)` faz a cota consumir `custo` unidades (um lote de 500 itens custa 500; de 1 a 1e9). Rate e concorrência seguem contando uma requisição. O custo vem do código do serviço, nunca de header do cliente.
 
 ## Rate com Bucket4j (opcional)
 
@@ -202,6 +214,13 @@ Só o rate passa pelo Bucket4j; cota e concorrência seguem nos scripts Lua do `
   atualizados atomicamente entre si (no Lua são).
 - Versão do Bucket4j na propriedade `bucket4j.version` do pom pai (8.20.0; confirme no Maven Central).
   O artefato é `bucket4j_jdk17-lettuce` (o nome antigo `bucket4j-redis` não existe mais a partir da 8.11).
+
+## Observabilidade
+
+Com Micrometer: `throttle.decisions`, `throttle.quota.excess`, `throttle.store.errors`, `throttle.ceiling.usage_ratio`,
+`throttle.store.latency{operation=rate|quota|concurrency}` (timer) e `throttle.concurrency.active{policy,scope}`
+(gauge, **por instância**). Nunca há tag de tenant. Com o store fora, o log de erro sai no máximo uma vez a cada 30 s,
+com a contagem das falhas omitidas (a métrica conta todas).
 
 ## Respostas HTTP
 
@@ -222,12 +241,12 @@ Renomear o pacote/`groupId` (`com.example.throttle`) é uma troca global de text
 - `mvn verify` passa em Java 21 / Spring Boot 4.2: os 3 módulos de biblioteca (`throttle-core`, `throttle-spring-boot-starter`, `throttle-admin`) e os 2 exemplos compilam e passam nos testes.
 - `LettuceBucket4jRateBackend` compila contra Bucket4j 8.20.0. É a única classe que toca a API dele; se a
   versão mudar, confira o builder (a sintaxe mudou na 8.11).
-- Sem testes de integração ainda (Redis com Testcontainers; contrato web servlet x reativo).
+- `RedisLimitStoreTest` roda os scripts Lua contra um Redis em contêiner (ignorado sem Docker). Ainda faltam testes de contrato web servlet x reativo.
 
 ## Limitações conhecidas
 
 - Cota só mensal (calendário, na zona `quota-zone`).
 - O lease de concorrência no Redis precisa ser maior que a duração máxima de uma requisição.
 - Scripts Lua enviados via `EVAL` a cada chamada (sem `EVALSHA`); otimização futura.
-- Cache de planos sem limite de tamanho (adequado a milhares de tenants).
+- Cache de planos limitado por `throttle.plan-cache-max-entries` (padrão 100000); acima disso saem as entradas vencidas e depois quaisquer (não é LRU).
 - Endpoints funcionais do WebFlux (`RouterFunction`): use `ThrottleService`.

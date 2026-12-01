@@ -135,6 +135,18 @@ public final class PlanRepository {
                 """, (rs, n) -> new OpenOverrideRef(rs.getString("plan_id"), rs.getString("plan_limit_id")));
     }
 
+    /** Algum tenant já contratou (agora ou antes) um destes planos? */
+    boolean hasContracts(java.util.Collection<String> planIds) {
+        if (planIds.isEmpty()) {
+            return false;
+        }
+        String marks = String.join(",", java.util.Collections.nCopies(planIds.size(), "?"));
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM throttle_tenant_plan WHERE plan_id IN (" + marks + ")",
+                Integer.class, planIds.toArray());
+        return count != null && count > 0;
+    }
+
     boolean hasAnyOverrideReferencing(String limitId) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM throttle_tenant_limit_override WHERE plan_limit_id = ?",

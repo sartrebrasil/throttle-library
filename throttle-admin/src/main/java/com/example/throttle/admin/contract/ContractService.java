@@ -1,6 +1,7 @@
 package com.example.throttle.admin.contract;
 
 import com.example.throttle.admin.plan.PlanService;
+import com.example.throttle.admin.audit.AuditLog;
 import com.example.throttle.admin.shared.AdminException;
 import com.example.throttle.admin.shared.AdminInputs;
 import com.example.throttle.admin.shared.CacheInvalidator;
@@ -22,9 +23,16 @@ public class ContractService {
     private final PlanService planService;
     private final TransactionOperations tx;
     private final CacheInvalidator cacheInvalidator;
+    private final AuditLog audit;
 
     public ContractService(ContractRepository repo, TenantService tenantService, PlanService planService,
                            TransactionOperations tx, CacheInvalidator cacheInvalidator) {
+        this(repo, tenantService, planService, tx, cacheInvalidator, AuditLog.NOOP);
+    }
+
+    public ContractService(ContractRepository repo, TenantService tenantService, PlanService planService,
+                           TransactionOperations tx, CacheInvalidator cacheInvalidator, AuditLog audit) {
+        this.audit = audit;
         this.repo = repo;
         this.tenantService = tenantService;
         this.planService = planService;
@@ -63,6 +71,9 @@ public class ContractService {
                 repo.closeOpen(tenant.id(), start);
             }
             repo.insert(contractId, tenant.id(), cleanPlanId, start);
+            audit.record("PLAN_ASSIGNED", "CONTRACT", contractId, tenant.id(),
+                    "planId=" + cleanPlanId + " from=" + start + " replaced="
+                            + open.map(ContractRepository.OpenRow::planId).orElse(null));
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(contractId).orElseThrow();
         });

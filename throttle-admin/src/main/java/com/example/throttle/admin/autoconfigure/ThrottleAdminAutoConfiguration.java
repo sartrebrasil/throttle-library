@@ -1,5 +1,8 @@
 package com.example.throttle.admin.autoconfigure;
 
+import com.example.throttle.admin.audit.AuditLog;
+import com.example.throttle.admin.audit.JdbcAuditLog;
+import java.util.function.Supplier;
 import com.example.throttle.admin.contract.ContractController;
 import com.example.throttle.admin.contract.ContractRepository;
 import com.example.throttle.admin.contract.ContractService;
@@ -132,6 +135,20 @@ public class ThrottleAdminAutoConfiguration {
         });
     }
 
+    /** Quem fez a mudança, para a auditoria. Sem Spring Security (ou sem autenticação) vale "unknown". */
+    @Bean
+    @ConditionalOnMissingBean(name = "throttleAdminActor")
+    public Supplier<String> throttleAdminActor() {
+        return ThrottleAdminActors.resolver();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuditLog.class)
+    public AuditLog throttleAdminAuditLog(JdbcTemplate jdbc,
+                                          @Qualifier("throttleAdminActor") Supplier<String> actor) {
+        return new JdbcAuditLog(jdbc, actor);
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public TenantRepository throttleTenantRepository(JdbcTemplate jdbc) {
@@ -141,8 +158,8 @@ public class ThrottleAdminAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public TenantService throttleTenantService(TenantRepository repo, TransactionOperations tx,
-                                               CacheInvalidator cacheInvalidator) {
-        return new TenantService(repo, tx, cacheInvalidator);
+                                               CacheInvalidator cacheInvalidator, AuditLog audit) {
+        return new TenantService(repo, tx, cacheInvalidator, audit);
     }
 
     @Bean
@@ -154,8 +171,8 @@ public class ThrottleAdminAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public PlanService throttlePlanService(PlanRepository repo, TransactionOperations tx,
-                                           CacheInvalidator cacheInvalidator) {
-        return new PlanService(repo, tx, cacheInvalidator);
+                                           CacheInvalidator cacheInvalidator, AuditLog audit) {
+        return new PlanService(repo, tx, cacheInvalidator, audit);
     }
 
     @Bean
@@ -168,8 +185,8 @@ public class ThrottleAdminAutoConfiguration {
     @ConditionalOnMissingBean
     public ContractService throttleContractService(ContractRepository repo, TenantService tenantService,
                                                    PlanService planService, TransactionOperations tx,
-                                                   CacheInvalidator cacheInvalidator) {
-        return new ContractService(repo, tenantService, planService, tx, cacheInvalidator);
+                                                   CacheInvalidator cacheInvalidator, AuditLog audit) {
+        return new ContractService(repo, tenantService, planService, tx, cacheInvalidator, audit);
     }
 
     @Bean
@@ -182,8 +199,9 @@ public class ThrottleAdminAutoConfiguration {
     @ConditionalOnMissingBean
     public OverrideService throttleOverrideService(OverrideRepository repo, TenantService tenantService,
                                                    ContractService contractService, PlanService planService,
-                                                   TransactionOperations tx, CacheInvalidator cacheInvalidator) {
-        return new OverrideService(repo, tenantService, contractService, planService, tx, cacheInvalidator);
+                                                   TransactionOperations tx, CacheInvalidator cacheInvalidator,
+                                                   AuditLog audit) {
+        return new OverrideService(repo, tenantService, contractService, planService, tx, cacheInvalidator, audit);
     }
 
     @Bean

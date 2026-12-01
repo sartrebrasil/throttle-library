@@ -2,6 +2,7 @@ package com.example.throttle.admin.override;
 
 import com.example.throttle.admin.contract.ContractService;
 import com.example.throttle.admin.plan.PlanService;
+import com.example.throttle.admin.audit.AuditLog;
 import com.example.throttle.admin.shared.AdminException;
 import com.example.throttle.admin.shared.AdminInputs;
 import com.example.throttle.admin.shared.CacheInvalidator;
@@ -20,10 +21,18 @@ public class OverrideService {
     private final PlanService planService;
     private final TransactionOperations tx;
     private final CacheInvalidator cacheInvalidator;
+    private final AuditLog audit;
 
     public OverrideService(OverrideRepository repo, TenantService tenantService,
                            ContractService contractService, PlanService planService,
                            TransactionOperations tx, CacheInvalidator cacheInvalidator) {
+        this(repo, tenantService, contractService, planService, tx, cacheInvalidator, AuditLog.NOOP);
+    }
+
+    public OverrideService(OverrideRepository repo, TenantService tenantService,
+                           ContractService contractService, PlanService planService,
+                           TransactionOperations tx, CacheInvalidator cacheInvalidator, AuditLog audit) {
+        this.audit = audit;
         this.repo = repo;
         this.tenantService = tenantService;
         this.contractService = contractService;
@@ -61,6 +70,9 @@ public class OverrideService {
 
             repo.insert(overrideId, open.contractId(), target.limit().id(),
                     formattedValue, formattedMode, burst, ceilingMultiplier, ceiling, cleanReason);
+            audit.record("OVERRIDE_ADDED", "OVERRIDE", overrideId, tenant.id(),
+                    "limitId=" + target.limit().id() + " value=" + formattedValue + " mode=" + formattedMode
+                            + " reason=" + cleanReason);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(overrideId).orElseThrow();
         });
@@ -75,6 +87,7 @@ public class OverrideService {
             if (removed == 0) {
                 throw AdminException.notFound("override não encontrado");
             }
+            audit.record("OVERRIDE_REMOVED", "OVERRIDE", cleanOverrideId, tenant.id(), null);
             cacheInvalidator.invalidateAfterCommit();
             return null;
         });

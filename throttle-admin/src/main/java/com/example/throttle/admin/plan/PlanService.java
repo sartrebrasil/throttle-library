@@ -1,5 +1,6 @@
 package com.example.throttle.admin.plan;
 
+import com.example.throttle.admin.audit.AuditLog;
 import com.example.throttle.admin.shared.AdminException;
 import com.example.throttle.admin.shared.AdminInputs;
 import com.example.throttle.admin.shared.CacheInvalidator;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class PlanService {
 
@@ -24,11 +26,18 @@ public class PlanService {
     private final PlanRepository repo;
     private final TransactionOperations tx;
     private final CacheInvalidator cacheInvalidator;
+    private final AuditLog audit;
 
     public PlanService(PlanRepository repo, TransactionOperations tx, CacheInvalidator cacheInvalidator) {
+        this(repo, tx, cacheInvalidator, AuditLog.NOOP);
+    }
+
+    public PlanService(PlanRepository repo, TransactionOperations tx, CacheInvalidator cacheInvalidator,
+                       AuditLog audit) {
         this.repo = repo;
         this.tx = tx;
         this.cacheInvalidator = cacheInvalidator;
+        this.audit = audit;
     }
 
     public List<Plan> list() {
@@ -75,6 +84,8 @@ public class PlanService {
             }
             repo.deprecateActiveByCode(cleanCode);
             repo.insertPlan(planId, cleanCode, version, cleanName, parentId, softByDefault);
+            audit.record("PLAN_CREATED", "PLAN", planId, null,
+                    "code=" + cleanCode + " version=" + version + " extends=" + parentId);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(planId).orElseThrow();
         });
@@ -95,12 +106,14 @@ public class PlanService {
                 }
                 ensureNoCycle(planId, parentId, byId);
             }
+            requireNotContracted(planId, byId);
             Map<String, Plan> simulated = new LinkedHashMap<>(byId);
             simulated.put(planId, new Plan(target.id(), target.code(), target.version(), target.name(),
                     target.status(), parentId, target.softByDefault()));
             ensureOpenOverridesRemainValid(simulated, repo.findAllLimits());
 
             repo.updateExtends(planId, parentId);
+            audit.record("PLAN_EXTENDS_CHANGED", "PLAN", planId, null, "extends=" + parentId);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(planId).orElseThrow();
         });
@@ -111,9 +124,66 @@ public class PlanService {
         return AdminInputs.inTx(tx, () -> {
             repo.lockById(planId).orElseThrow(() -> AdminException.notFound("plano não encontrado"));
             repo.updateStatus(planId, "DEPRECATED");
+            audit.record("PLAN_DEPRECATED", "PLAN", planId, null, null);
             cacheInvalidator.invalidateAfterCommit();
             return repo.findById(planId).orElseThrow();
         });
+    }
+
+    /**
+     * Cria a próxima versão do código, com os mesmos limites e herança, e a torna a ACTIVE. Quem já contratou a
+     * versão anterior continua nela: é o caminho para mudar um plano que já tem contratantes.
+     */
+    public Plan cloneNextVersion(String id) {
+        String planId = AdminInputs.requireText(id, "id", 36);
+        return AdminInputs.inTx(tx, () -> {
+            Map<String, Plan> byId = byId(repo.lockAll());
+            Plan source = byId.get(planId);
+            if (source == null) {
+                throw AdminException.notFound("plano não encontrado");
+            }
+            int next = byId.values().stream().filter(p -> p.code().equals(source.code()))
+                    .mapToInt(Plan::version).max().orElse(0) + 1;
+            String newId = UUID.randomUUID().toString();
+            repo.deprecateActiveByCode(source.code());
+            repo.insertPlan(newId, source.code(), next, source.name(), source.extendsPlanId(), source.softByDefault());
+            for (PlanLimit l : repo.findLimitsByPlan(planId)) {
+                repo.insertLimit(UUID.randomUUID().toString(), newId, l.policy(), l.type(), l.scope(), l.value(),
+                        l.mode(), l.burst(), l.ceilingMultiplier(), l.ceiling());
+            }
+            audit.record("PLAN_CLONED", "PLAN", newId, null,
+                    "code=" + source.code() + " version=" + next + " from=" + planId);
+            cacheInvalidator.invalidateAfterCommit();
+            return repo.findById(newId).orElseThrow();
+        });
+    }
+
+    /**
+     * Um plano que algum tenant já contratou (ele ou um plano que o herda) não muda por baixo dos contratantes:
+     * a mudança de limite valeria retroativamente e sem versão anterior para voltar. Clone a versão e edite a cópia.
+     */
+    private void requireNotContracted(String planId, Map<String, Plan> byId) {
+        Set<String> affected = new HashSet<>();
+        affected.add(planId);
+        for (Plan candidate : byId.values()) {
+            String cursor = candidate.extendsPlanId();
+            for (int hops = 0; cursor != null && hops <= byId.size(); hops++) {
+                if (cursor.equals(planId)) {
+                    affected.add(candidate.id());
+                    break;
+                }
+                Plan parent = byId.get(cursor);
+                cursor = parent == null ? null : parent.extendsPlanId();
+            }
+        }
+        if (repo.hasContracts(affected)) {
+            throw AdminException.conflict(
+                    "PLAN_IN_USE: o plano (ou um que o herda) já foi contratado; clone a versão e edite a cópia");
+        }
+    }
+
+    private static String describe(String policy, LimitSpec spec, String value) {
+        return "policy=" + policy + " " + spec.type() + "/" + spec.scope() + " " + value + " mode=" + spec.mode();
     }
 
     public List<PlanLimit> limits(String planId) {
@@ -134,6 +204,7 @@ public class PlanService {
             if (!byId.containsKey(cleanPlanId)) {
                 throw AdminException.notFound("plano não encontrado");
             }
+            requireNotContracted(cleanPlanId, byId);
             List<PlanLimit> simulatedLimits = new ArrayList<>(repo.findAllLimits());
             PlanLimit candidate = new PlanLimit(limitId, cleanPlanId, cleanPolicy, spec.type().name(),
                     spec.scope().name(), formattedValue, spec.mode().name(), burst, ceilingMultiplier, ceiling);
@@ -142,6 +213,7 @@ public class PlanService {
 
             repo.insertLimit(limitId, cleanPlanId, cleanPolicy, spec.type().name(), spec.scope().name(),
                     formattedValue, spec.mode().name(), burst, ceilingMultiplier, ceiling);
+            audit.record("PLAN_LIMIT_ADDED", "PLAN", cleanPlanId, null, describe(cleanPolicy, spec, formattedValue));
             cacheInvalidator.invalidateAfterCommit();
             return repo.findLimitById(limitId).orElseThrow();
         });
@@ -151,8 +223,9 @@ public class PlanService {
         String cleanPlanId = AdminInputs.requireText(planId, "planId", 36);
         String cleanLimitId = AdminInputs.requireText(limitId, "limitId", 36);
         AdminInputs.inTx(tx, () -> {
-            repo.lockAll();
+            Map<String, Plan> byId = byId(repo.lockAll());
             get(cleanPlanId);
+            requireNotContracted(cleanPlanId, byId);
             if (repo.hasAnyOverrideReferencing(cleanLimitId)) {
                 throw AdminException.conflict("limite referenciado por override de tenant");
             }
@@ -160,6 +233,7 @@ public class PlanService {
             if (removed == 0) {
                 throw AdminException.notFound("limite não encontrado neste plano");
             }
+            audit.record("PLAN_LIMIT_REMOVED", "PLAN", cleanPlanId, null, "limitId=" + cleanLimitId);
             cacheInvalidator.invalidateAfterCommit();
             return null;
         });

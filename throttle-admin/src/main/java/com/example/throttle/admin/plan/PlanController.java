@@ -60,6 +60,12 @@ public class PlanController {
         return service.deprecate(id);
     }
 
+    @PostMapping("/{id}/clone")
+    @ResponseStatus(HttpStatus.CREATED)
+    Plan cloneNextVersion(@PathVariable String id) {
+        return service.cloneNextVersion(id);
+    }
+
     @GetMapping("/{id}/limits")
     List<PlanLimit> limits(@PathVariable String id) {
         return service.limits(id);

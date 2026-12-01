@@ -37,6 +37,9 @@ class ThrottleAdminTest {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @Test
     void contratacaoNovaNaoLevaOverrideEPlanoDepreciadoNaoEntra() throws Exception {
         created("/plans", """
@@ -222,15 +225,39 @@ class ThrottleAdminTest {
         mvc.perform(delete("/v1/throttle/plans/p-a/limits/l-base-rate"))
                 .andExpect(status().isConflict());
 
-        // Após apagar o override do tenant, remover a herança e o limite passa a ser permitido
+        // Sem o override, p-b (contratado por beta) e p-a (que p-b herda) continuam protegidos: PLAN_IN_USE
         mvc.perform(delete("/v1/throttle/tenants/beta/overrides/o-rate"))
                 .andExpect(status().isNoContent());
         mvc.perform(put("/v1/throttle/plans/p-b/extends").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"extendsPlanId\":null}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.extendsPlanId").doesNotExist());
+                .andExpect(status().isConflict());
         mvc.perform(delete("/v1/throttle/plans/p-a/limits/l-base-rate"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isConflict());
+        mvc.perform(post("/v1/throttle/plans/p-a/limits").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"policy\":\"extra\",\"type\":\"RATE\",\"scope\":\"TENANT\",\"value\":\"1/s\"}"))
+                .andExpect(status().isConflict());
+
+        // O caminho é clonar: a cópia é a próxima versão, ACTIVE, com os mesmos limites e livre para editar
+        mvc.perform(post("/v1/throttle/plans/p-b/clone"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void mudancasDeCadastroFicamNaAuditoriaComOAtor() throws Exception {
+        created("/tenants", """
+                {"id":"audited","name":"Audited"}
+                """);
+        mvc.perform(put("/v1/throttle/tenants/audited/status").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SUSPENDED\"}"))
+                .andExpect(status().isOk());
+
+        var rows = jdbc.queryForList(
+                "SELECT action, actor, tenant_id FROM throttle_audit WHERE tenant_id = 'audited' ORDER BY occurred_at, action");
+        org.assertj.core.api.Assertions.assertThat(rows).extracting(r -> r.get("action"))
+                .containsExactlyInAnyOrder("TENANT_CREATED", "TENANT_STATUS_CHANGED");
+        org.assertj.core.api.Assertions.assertThat(rows).extracting(r -> r.get("actor")).containsOnly("unknown");
     }
 
     @Test
