@@ -2,6 +2,7 @@ package com.example.throttle.plans.http;
 
 import com.example.throttle.model.TenantId;
 import com.example.throttle.plan.ResolvedPlan;
+import com.example.throttle.http.HttpPlanProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;

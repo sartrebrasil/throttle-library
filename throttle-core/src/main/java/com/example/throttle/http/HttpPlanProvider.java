@@ -1,4 +1,4 @@
-package com.example.throttle.plans.http;
+package com.example.throttle.http;
 
 import com.example.throttle.model.TenantId;
 import com.example.throttle.plan.PlanProvider;

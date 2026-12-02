@@ -3,7 +3,7 @@ package com.example.throttle.autoconfigure;
 import com.example.throttle.spi.ThrottleMetrics;
 import com.example.throttle.plan.CachedPlanProvider;
 import com.example.throttle.plan.PlanProvider;
-import com.example.throttle.plans.http.HttpPlanProvider;
+import com.example.throttle.http.HttpPlanProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
