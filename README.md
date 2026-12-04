@@ -181,6 +181,24 @@ O ator é o `Authentication.getName()` do Spring Security, ou `unknown`; declare
 `throttleAdminActor` para outra origem. No PostgreSQL um gatilho recusa `UPDATE` e `DELETE`; no H2 (demo e testes) não há gatilho.
 A migração é `V202612010001__audit.sql`, no mesmo diretório de vendor das demais.
 
+### Quando a cota fica gasta (`countOn`) e quando o plano não existe
+
+`@Throttled` cobra a taxa e a cota **antes** do handler; a unidade da cota só volta (com `throttle.usage.compensate-on-error=true`) em 5xx ou exceção.
+Para um endpoint em que só uma resposta conta, `countOn` lista os status em que a cota fica gasta; em qualquer outro a unidade volta. A taxa nunca volta.
+
+```java
+@PostMapping("/documentos")
+@Throttled(policy = "aceitar", rate = "10/s", quota = "100/month", countOn = {202}) // o 200 (reenvio) e as recusas 4xx não gastam
+```
+
+- **Plano inexistente:** um `PlanProvider` completa com `PlanNotFoundException` quando a fonte diz que o tenant não tem plano (o `HttpPlanProvider` faz isso com o
+  404 do `/internal/throttle`). O motor recusa o tenant (`UNRESOLVED_TENANT`, 403) em vez de liberar pelo fail-open, e o `CachedPlanProvider` não devolve o último
+  plano guardado. Qualquer outra falha de leitura segue o `throttle.fail-mode`.
+- **Recusa no formato do serviço:** um bean `ThrottleRejectionHandler` (MVC) decide como a recusa sai; ele pode lançar a exceção do serviço (sobe do `preHandle` e o
+  `@ControllerAdvice` a responde). Os cabeçalhos da recusa (`Retry-After`) já estão na resposta. O padrão é o `application/problem+json` da biblioteca.
+- **Contadores de um serviço só:** `throttle.key-prefix` separa os contadores no mesmo Redis; dois serviços com a mesma política e prefixos diferentes têm os mesmos
+  valores de plano e contadores próprios.
+
 ### Precedência de valores
 
 1. override do tenant → 2. plano do tenant (herança resolvida) → 3. anotação → 4. `throttle.defaults.*`
