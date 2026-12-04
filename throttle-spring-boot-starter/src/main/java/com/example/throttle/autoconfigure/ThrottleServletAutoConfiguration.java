@@ -4,6 +4,7 @@ import com.example.throttle.engine.ThrottleEngine;
 import com.example.throttle.web.servlet.JwtServletClaimsExtractor;
 import com.example.throttle.web.servlet.ServletClaimsExtractor;
 import com.example.throttle.web.servlet.ThrottleInterceptor;
+import com.example.throttle.web.servlet.ThrottleRejectionHandler;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -46,8 +47,11 @@ public class ThrottleServletAutoConfiguration {
     @ConditionalOnMissingBean
     public ThrottleInterceptor throttleInterceptor(ThrottleEngine engine, ServletClaimsExtractor claims,
                                                    @Qualifier("requestMappingHandlerMapping")
-                                                   ObjectProvider<RequestMappingHandlerMapping> handlerMapping) {
-        return new ThrottleInterceptor(engine, claims, handlerMapping::getObject);
+                                                   ObjectProvider<RequestMappingHandlerMapping> handlerMapping,
+                                                   ObjectProvider<ThrottleRejectionHandler> rejections,
+                                                   ThrottleProperties props) {
+        return new ThrottleInterceptor(engine, claims, handlerMapping::getObject,
+                rejections.getIfAvailable(() -> ThrottleRejectionHandler.PROBLEM_JSON), props.getUsage().isCompensateOnError());
     }
 
     @Bean

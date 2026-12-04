@@ -91,7 +91,7 @@ public final class ThrottleWebFilter implements WebFilter, Ordered {
             }
             ThrottlePolicy parsed = ThrottleAnnotations.parse(annotation);
             return parsed.policy().isBlank()
-                    ? Optional.of(new ThrottlePolicy(endpointPolicy(handlerMethod), parsed.limits()))
+                    ? Optional.of(parsed.named(endpointPolicy(handlerMethod)))
                     : Optional.of(parsed);
         });
     }
@@ -138,17 +138,17 @@ public final class ThrottleWebFilter implements WebFilter, Ordered {
                         engine.evaluate(policy.policy(), policy.limits(), toRequest(exchange, c))))
                 .flatMap(decision -> decision.isRejected()
                         ? reject(exchange, decision)
-                        : proceed(exchange, chain, decision));
+                        : proceed(exchange, chain, decision, policy));
     }
 
-    private Mono<Void> proceed(ServerWebExchange exchange, WebFilterChain chain, Decision decision) {
+    private Mono<Void> proceed(ServerWebExchange exchange, WebFilterChain chain, Decision decision, ThrottlePolicy policy) {
         ThrottleHttp.headers(decision).forEach((k, v) -> exchange.getResponse().getHeaders().set(k, v));
         AtomicBoolean failed = new AtomicBoolean();
         return chain.filter(exchange)
                 .doOnError(e -> failed.set(true))
                 .doFinally(signal -> {
                     HttpStatusCode status = exchange.getResponse().getStatusCode();
-                    decision.complete(failed.get() || (status != null && status.is5xxServerError()));
+                    decision.complete(failed.get() || (status != null && policy.refunds(status.value())));
                 });
     }
 
