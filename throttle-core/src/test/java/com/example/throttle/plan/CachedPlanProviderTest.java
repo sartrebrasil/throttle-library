@@ -57,6 +57,33 @@ class CachedPlanProviderTest {
     }
 
     @Test
+    void planoInexistenteNaoRessuscitaOUltimoGuardado() {
+        PlanProvider vanishing = new PlanProvider() {
+            @Override
+            public CompletionStage<ResolvedPlan> resolve(TenantId id) {
+                if (calls.getAndIncrement() == 0) {
+                    return CompletableFuture.completedFuture(plan("free@1"));
+                }
+                return CompletableFuture.failedFuture(new PlanNotFoundException("sem plano", null));
+            }
+
+            @Override
+            public CompletionStage<ResolvedPlan> defaultPlan(String planName) {
+                return resolve(tenant);
+            }
+        };
+        CachedPlanProvider cache = cache(vanishing, Duration.ofSeconds(10), Duration.ofSeconds(30));
+        cache.resolve(tenant).toCompletableFuture().join();
+        clock.addAndGet(Duration.ofSeconds(11).toNanos()); // vencido, mas dentro do staleFor: uma falha comum devolveria o antigo
+        CompletionException error = assertThrows(CompletionException.class,
+                () -> cache.resolve(tenant).toCompletableFuture().join());
+        assertTrue(PlanNotFoundException.in(error));
+        // e a entrada saiu do cache: a próxima consulta vai ao delegate de novo
+        assertThrows(CompletionException.class, () -> cache.resolve(tenant).toCompletableFuture().join());
+        assertEquals(3, calls.get());
+    }
+
+    @Test
     void falhaSemRespostaAnteriorSobe() {
         CachedPlanProvider cache = cache(new PlanProvider() {
             @Override

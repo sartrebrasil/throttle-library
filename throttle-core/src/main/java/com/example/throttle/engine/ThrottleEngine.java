@@ -14,6 +14,7 @@ import com.example.throttle.model.TenantId;
 import com.example.throttle.model.ThrottleRequest;
 import com.example.throttle.model.ThrottleSubject;
 import com.example.throttle.model.UsageEvent;
+import com.example.throttle.plan.PlanNotFoundException;
 import com.example.throttle.plan.PlanProvider;
 import com.example.throttle.plan.ResolvedPlan;
 import com.example.throttle.spi.ClientIpResolver;
@@ -97,7 +98,7 @@ public final class ThrottleEngine {
                             request.claim(settings.clientClaim()).orElse(null));
                     return evaluate(policy, annotationLimits, subject, correlationOf(request));
                 })
-                .handle((d, ex) -> ex == null ? d : onFailure(policy, ex));
+                .handle((d, ex) -> ex == null ? d : failureDecision(policy, ex));
     }
 
     /** Avalia para uma identidade já resolvida (API programática, filas). */
@@ -132,14 +133,14 @@ public final class ThrottleEngine {
                 plan = plans.resolve(subject.tenant());
             }
         } catch (RuntimeException e) {
-            return CompletableFuture.completedFuture(onFailure(policy, e));
+            return CompletableFuture.completedFuture(failureDecision(policy, e));
         }
         return plan
                 .thenCompose(p -> p.suspended()
                         ? CompletableFuture.completedFuture(Decision.rejected(
                                 new Rejection(policy, null, null, Rejection.Reason.TENANT_SUSPENDED, 0)))
                         : run(policy, merge(policy, annotationLimits, p), subject, correlationId, cost))
-                .handle((d, ex) -> ex == null ? d : onFailure(policy, ex));
+                .handle((d, ex) -> ex == null ? d : failureDecision(policy, ex));
     }
 
     private static void requirePolicy(String policy) {
@@ -361,6 +362,14 @@ public final class ThrottleEngine {
             String more = suppressed == 0 ? "" : " (" + suppressed + " falhas parecidas desde o último log)";
             LOG.log(System.Logger.Level.ERROR, message + more, ex);
         }
+    }
+
+    /** Plano inexistente é recusa do tenant (403); qualquer outra falha segue o fail-mode. */
+    private Decision failureDecision(String policy, Throwable ex) {
+        if (PlanNotFoundException.in(ex)) {
+            return Decision.rejected(new Rejection(policy, null, null, Rejection.Reason.UNRESOLVED_TENANT, 0));
+        }
+        return onFailure(policy, ex);
     }
 
     private Decision onFailure(String policy, Throwable ex) {

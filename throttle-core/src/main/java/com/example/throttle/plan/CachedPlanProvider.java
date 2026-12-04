@@ -129,6 +129,11 @@ public final class CachedPlanProvider implements PlanProvider {
                 flight.complete(remember(key, ticket, plan));
                 return;
             }
+            if (PlanNotFoundException.in(error)) { // o plano deixou de existir: não vale o último guardado
+                cache.remove(key);
+                flight.completeExceptionally(unwrap(error));
+                return;
+            }
             Entry last = cache.get(key);
             long now = nanoTime.getAsLong();
             if (last != null && now - last.loadedAtNanos < staleNanos) {

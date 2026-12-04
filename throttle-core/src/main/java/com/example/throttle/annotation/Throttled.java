@@ -40,4 +40,11 @@ public @interface Throttled {
 
     /** Forma detalhada, com escopo, modo e burst por limite. */
     Limit[] limits() default {};
+
+    /**
+     * Os status HTTP em que a unidade da cota fica gasta. Vazio (o padrão): vale tudo o que não é 5xx nem exceção. Com valores, a cota só vale
+     * nessas respostas (ex.: {@code 202} para "documento novo aceito", {@code 200}); em qualquer outra a unidade volta. A taxa não volta nunca, e a
+     * devolução exige {@code throttle.usage.compensate-on-error=true}.
+     */
+    int[] countOn() default {};
 }

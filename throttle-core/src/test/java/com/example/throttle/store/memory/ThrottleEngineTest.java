@@ -153,6 +153,42 @@ class ThrottleEngineTest {
     // ------------------------------------------------------------ cenários
 
     @Test
+    void planoInexistenteERecusadoComoTenantSemPlanoEOutraFalhaSegueOFailMode() {
+        com.example.throttle.plan.PlanProvider noPlan = new com.example.throttle.plan.PlanProvider() {
+            @Override
+            public CompletionStage<com.example.throttle.plan.ResolvedPlan> resolve(com.example.throttle.model.TenantId tenant) {
+                return CompletableFuture.failedFuture(new com.example.throttle.plan.PlanNotFoundException("sem plano", null));
+            }
+
+            @Override
+            public CompletionStage<com.example.throttle.plan.ResolvedPlan> defaultPlan(String planName) {
+                return resolve(null);
+            }
+        };
+        com.example.throttle.plan.PlanProvider down = new com.example.throttle.plan.PlanProvider() {
+            @Override
+            public CompletionStage<com.example.throttle.plan.ResolvedPlan> resolve(com.example.throttle.model.TenantId tenant) {
+                return CompletableFuture.failedFuture(new IllegalStateException("admin fora"));
+            }
+
+            @Override
+            public CompletionStage<com.example.throttle.plan.ResolvedPlan> defaultPlan(String planName) {
+                return resolve(null);
+            }
+        };
+        ThrottleSettings open = settings(false, ThrottleSettings.FailMode.OPEN);
+        ThrottleEngine unplanned = new ThrottleEngine(noPlan, new InMemoryLimitStore(clock), new ClaimTenantResolver("tenant_id"),
+                new ClaimUserResolver("sub"), r -> r.remoteAddress(), event -> CompletableFuture.completedFuture(null), ThrottleMetrics.NOOP, open, clock);
+        Decision refused = unplanned.evaluate(POLICY, List.of(), req("acme", null, "1.1.1.1")).toCompletableFuture().join();
+        assertTrue(refused.isRejected());
+        assertEquals(Rejection.Reason.UNRESOLVED_TENANT, refused.rejection().reason());
+        ThrottleEngine unreadable = new ThrottleEngine(down, new InMemoryLimitStore(clock), new ClaimTenantResolver("tenant_id"),
+                new ClaimUserResolver("sub"), r -> r.remoteAddress(), event -> CompletableFuture.completedFuture(null), ThrottleMetrics.NOOP, open, clock);
+        assertTrue(unreadable.evaluate(POLICY, List.of(), req("acme", null, "1.1.1.1")).toCompletableFuture().join().isAllowed(),
+                "falha de leitura: fail-open");
+    }
+
+    @Test
     void valorDoPlanoSobrescreveODefaultDaAnotacao() {
         ThrottleEngine e = engine();
         List<LimitSpec> anotacao = List.of(spec(LimitType.RATE, Scope.TENANT, "100/s", Mode.BLOCK));
